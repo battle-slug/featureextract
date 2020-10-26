@@ -1,0 +1,2 @@
+This is a basic project for extracting features.
+It uses local Spark for now without the connecting to a cluster functionality.
