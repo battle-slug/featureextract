@@ -3,13 +3,11 @@ package kz;
 import org.apache.spark.SparkConf;
 import org.apache.spark.api.java.JavaRDD;
 import org.apache.spark.api.java.JavaSparkContext;
-import org.apache.spark.api.java.function.MapFunction;
 import org.apache.spark.ml.feature.Tokenizer;
-import org.apache.spark.rdd.RDD;
-import org.apache.spark.sql.Dataset;
-import org.apache.spark.sql.Encoders;
-import org.apache.spark.sql.SparkSession;
-import scala.collection.Iterator;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 public class Main {
     public static void main(String[] args) {
@@ -17,28 +15,26 @@ public class Main {
         String masterUrl = "local[*]";
         SparkConf conf = new SparkConf().setAppName(appName).setMaster(masterUrl);
         JavaSparkContext sc = new JavaSparkContext(conf);
-        SparkSession spark =
-                SparkSession.builder().appName(appName).config(conf).master(masterUrl).getOrCreate();
 
-        Dataset<String> stringDataset = spark.read().textFile("C:\\Users\\0\\Downloads\\63495-0.txt");
-        Iterator<String> stringIterator1 = stringDataset.rdd().toLocalIterator();
-        for (int i = 0; i < 10; i++) {
-            String next = stringIterator1.next();
-            System.out.println("before!!!!!"+next);
-        }
-
-        RDD<String> rdd = stringDataset.map((MapFunction<String, String>) r -> r.replaceAll("[^\\w\\s]", ""),
-                Encoders.STRING()).rdd();
-
-
-        Iterator<String> stringIterator = rdd.toLocalIterator();
-        for (int i = 0; i < 10; i++) {
-            String next = stringIterator.next();
-            System.out.println("after!!!!!"+next);
-        }
-
+        countWordsUsingRDD(sc);
 
         Tokenizer tokenizer = new Tokenizer().setInputCol("sentence").setOutputCol("words");
+    }
 
+    private static void countWordsUsingRDD(JavaSparkContext sc) {
+        JavaRDD<String> stringJavaRDD = sc.textFile("C:\\Users\\0\\Downloads\\63495-0.txt");
+
+        Map<String, Long> flattenedRdd = stringJavaRDD.map(r -> r.replaceAll("[^\\w\\s]", ""))
+                .map(r -> Arrays.asList(r.split(" ")))
+                .flatMap(List::iterator)
+                .map(String::toLowerCase).countByValue();
+
+        java.util.Iterator<String> stringIterator = flattenedRdd.keySet().iterator();
+        int n = 100;
+        System.out.println("<======Output first " + n + " words with their counters.");
+        for (int i = 0; i < n; i++) {
+            String next = stringIterator.next();
+            System.out.println(next + " " + flattenedRdd.get(next));
+        }
     }
 }
