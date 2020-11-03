@@ -22,6 +22,11 @@ import java.util.stream.Stream;
 
 public class WordCount {
 
+  private static final String ENGLISH = "english";
+  private static final String TOKENIZER_OUTPUT = "words";
+  private static final String STOP_WORD_REMOVER_OUTPUT = "filtered";
+  private static final String TOKENIZER_INPUT = "value";
+
   private transient SparkSession sparkSession;
   private Dataset<String> text;
   private transient StopWordsRemover stopWordsRemover;
@@ -44,18 +49,20 @@ public class WordCount {
             .toDF()
             .as(Encoders.STRING());
 
-    String[] defaultStopWords = StopWordsRemover.loadDefaultStopWords("english");
-    stopWordsRemover =
-        new StopWordsRemover()
-            .setInputCol("words")
-            .setOutputCol("filtered")
-            .setStopWords(defaultStopWords);
+    String[] defaultStopWords = StopWordsRemover.loadDefaultStopWords(ENGLISH);
 
+    System.out.println("==========Default stop words used:===========");
     for (String string : defaultStopWords) {
       System.out.println(string);
     }
 
-    tokenizer = new Tokenizer().setInputCol("value").setOutputCol("words");
+    tokenizer = new Tokenizer().setInputCol(TOKENIZER_INPUT).setOutputCol(TOKENIZER_OUTPUT);
+
+    stopWordsRemover =
+        new StopWordsRemover()
+            .setInputCol(TOKENIZER_OUTPUT)
+            .setOutputCol(STOP_WORD_REMOVER_OUTPUT)
+            .setStopWords(defaultStopWords);
   }
 
   private void removeStopWordsWithSqlContext() {
@@ -63,46 +70,45 @@ public class WordCount {
     text.show(100);
 
     Dataset<Row> tokenized = tokenizer.transform(text);
-
     Dataset<Row> withoutStopWords = stopWordsRemover.transform(tokenized);
-
-    JavaRDD<Row> filtered = withoutStopWords.select("filtered").toJavaRDD();
+    JavaRDD<Row> filtered = withoutStopWords.select(STOP_WORD_REMOVER_OUTPUT).toJavaRDD();
 
     JavaRDD<Stream<String>> javaRDDWords =
         filtered.map(row -> row.getList(0).stream().map(r -> ((String) r)));
-
     JavaRDD<String> flatNoPunctuation =
         javaRDDWords
             .map(
                 row ->
                     row.map(
                             word ->
+                                // Leave only words
                                 word.replaceAll("[^\\w\\s]", "")
                                     // Since it's a raw txt, the underscore is used to emphasize
                                     // words.
                                     .replaceAll("_", ""))
                         .collect(Collectors.toList()))
             .flatMap(List::iterator);
-
     JavaRDD<String> flatNoNumbers = flatNoPunctuation.filter(word -> !word.matches("\\S*\\d+\\S*"));
 
-    JavaPairRDD<String, Integer> javaPairRDD =
+    JavaPairRDD<String, Integer> countOneByWord =
         flatNoNumbers.mapToPair(
             (PairFunction<String, String, Integer>) word -> new Tuple2<>(word, 1));
 
-    JavaPairRDD<String, Integer> counted =
-        javaPairRDD.reduceByKey((Function2<Integer, Integer, Integer>) (x, y) -> x + y);
+    JavaPairRDD<String, Integer> countersByWord =
+        countOneByWord.reduceByKey((Function2<Integer, Integer, Integer>) (x, y) -> x + y);
 
-    JavaPairRDD<Integer, String> rekeyed =
-        counted.mapToPair(word -> new Tuple2<>(word._2, word._1));
+    JavaPairRDD<Integer, String> wordByCounter =
+        countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
 
-    JavaPairRDD<Integer, String> countedSorted = rekeyed.sortByKey(false);
+    JavaPairRDD<Integer, String> wordByCounterSorted = wordByCounter.sortByKey(false);
 
-    for (Tuple2<Integer, String> word : countedSorted.collect()) {
+    System.out.println("=============Words counts in desc order:===========");
+    for (Tuple2<Integer, String> word : wordByCounterSorted.collect()) {
       System.out.println(word._1 + " " + word._2);
     }
   }
 
+  // First attempt, not supposed to be used
   private static void countWordsUsingRDD(String appName, String master) {
     SparkConf conf = new SparkConf().setAppName(appName).setMaster(master);
     JavaSparkContext sc = new JavaSparkContext(conf);
