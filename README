@@ -1,2 +1,19 @@
-This is a basic project for extracting features.
-It uses local Spark for now without the connecting to a cluster functionality.
+This is a basic project for extracting features from texts.
+
+It uses local Spark as a library for now without the connecting to a cluster functionality.
+
+Current state:
+1. Reads text from *.txt file.
+2. Breaks into words.
+3. Filters out stop-words ('a', 'the', 'I' etc.).
+4. Removes punctuation.
+5. Filters out words containing numeric characters.
+6. Filters out empty words and words containing only one character.
+7. Maps plurals to singulars ('apples' become 'apple').
+8. Counts words occurrences.
+7. Sorts by word occurrence in descending order.
+
+Processing time for 620kb English text on 12-core laptop is 10 seconds including Spark engine setup.
+
+TODO:
+buckets
