@@ -13,6 +13,12 @@ import org.apache.spark.sql.Encoders;
 import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;
 import scala.Tuple2;
+import simplenlg.features.Feature;
+import simplenlg.features.NumberAgreement;
+import simplenlg.framework.NLGFactory;
+import simplenlg.lexicon.Lexicon;
+import simplenlg.phrasespec.NPPhraseSpec;
+import simplenlg.realiser.english.Realiser;
 
 import java.util.Arrays;
 import java.util.List;
@@ -32,12 +38,22 @@ public class WordCount {
   private transient StopWordsRemover stopWordsRemover;
   private transient Tokenizer tokenizer;
 
+  private static final Lexicon lexicon = Lexicon.getDefaultLexicon();
+
+  private static final NLGFactory nlgFactory = new NLGFactory(lexicon);
+  private static final Realiser realiser = new Realiser(lexicon);
+
   public static void main(String[] args) {
     String appName = "featureCreator";
     String masterUrl = "local[*]";
-
+    long start = System.currentTimeMillis();
     WordCount wordCount = new WordCount(appName, masterUrl);
-    wordCount.removeStopWordsWithSqlContext();
+    wordCount.tokenizeAndRemoveStopWords();
+    long end = System.currentTimeMillis();
+    System.out.println(
+        String.format(
+            "========Total running time %s minutes========",
+            Math.round((double) (end - start) / 1000 / 60 * 100.0) / 100.0));
   }
 
   public WordCount(String appName, String master) {
@@ -65,7 +81,7 @@ public class WordCount {
             .setStopWords(defaultStopWords);
   }
 
-  private void removeStopWordsWithSqlContext() {
+  private void tokenizeAndRemoveStopWords() {
 
     text.show(100);
 
@@ -90,12 +106,17 @@ public class WordCount {
             .flatMap(List::iterator);
     JavaRDD<String> flatNoNumbers = flatNoPunctuation.filter(word -> !word.matches("\\S*\\d+\\S*"));
 
+    JavaRDD<String> nonEmptyAndLongerThanOne =
+        flatNoNumbers.filter(r -> r != null && r.length() > 1);
+
+    JavaRDD<String> singularForms = nonEmptyAndLongerThanOne.map(WordCount::getSingular);
+
     JavaPairRDD<String, Integer> countOneByWord =
-        flatNoNumbers.mapToPair(
+        singularForms.mapToPair(
             (PairFunction<String, String, Integer>) word -> new Tuple2<>(word, 1));
 
     JavaPairRDD<String, Integer> countersByWord =
-        countOneByWord.reduceByKey((Function2<Integer, Integer, Integer>) (x, y) -> x + y);
+        countOneByWord.reduceByKey((Function2<Integer, Integer, Integer>) Integer::sum);
 
     JavaPairRDD<Integer, String> wordByCounter =
         countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
@@ -108,7 +129,13 @@ public class WordCount {
     }
   }
 
-  // First attempt, not supposed to be used
+  private static String getSingular(String word) {
+    NPPhraseSpec subject = nlgFactory.createNounPhrase(word);
+    subject.setFeature(Feature.NUMBER, NumberAgreement.SINGULAR);
+    return realiser.realise(subject.getNoun()).toString();
+  }
+
+  // First attempt, not supposed to be used, leaving for historical consulting purposes.
   private static void countWordsUsingRDD(String appName, String master) {
     SparkConf conf = new SparkConf().setAppName(appName).setMaster(master);
     JavaSparkContext sc = new JavaSparkContext(conf);
