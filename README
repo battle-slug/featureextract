@@ -10,8 +10,10 @@ Current state:
 5. Filters out words containing numeric characters.
 6. Filters out empty words and words containing only one character.
 7. Maps plurals to singulars ('apples' become 'apple').
-8. Counts words occurrences.
-7. Sorts by word occurrence in descending order.
+8. Maps verb forms to the Present tense, second person (it doesn't matter if it's not infinitive,
+the main thing they are unified).
+9. Counts words occurrences.
+10. Sorts by word occurrence in descending order.
 
 Processing time for a 620kb English text on a 12-core laptop is 10 seconds including Spark engine
 setup.

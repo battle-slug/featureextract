@@ -15,9 +15,12 @@ import org.apache.spark.sql.SparkSession;
 import scala.Tuple2;
 import simplenlg.features.Feature;
 import simplenlg.features.NumberAgreement;
+import simplenlg.features.Person;
+import simplenlg.features.Tense;
 import simplenlg.framework.NLGFactory;
 import simplenlg.lexicon.Lexicon;
 import simplenlg.phrasespec.NPPhraseSpec;
+import simplenlg.phrasespec.SPhraseSpec;
 import simplenlg.realiser.english.Realiser;
 
 import java.util.Arrays;
@@ -111,8 +114,10 @@ public class WordCount {
 
     JavaRDD<String> singularForms = nonEmptyAndLongerThanOne.map(WordCount::getSingular);
 
+    JavaRDD<String> singularAndInfinitive = singularForms.map(WordCount::getInfinitive);
+
     JavaPairRDD<String, Integer> countOneByWord =
-        singularForms.mapToPair(
+        singularAndInfinitive.mapToPair(
             (PairFunction<String, String, Integer>) word -> new Tuple2<>(word, 1));
 
     JavaPairRDD<String, Integer> countersByWord =
@@ -133,6 +138,14 @@ public class WordCount {
     NPPhraseSpec subject = nlgFactory.createNounPhrase(word);
     subject.setFeature(Feature.NUMBER, NumberAgreement.SINGULAR);
     return realiser.realise(subject.getNoun()).toString();
+  }
+
+  private static String getInfinitive(String word) {
+    SPhraseSpec p = nlgFactory.createClause();
+    p.setVerb(word);
+    p.setFeature(Feature.TENSE, Tense.PRESENT);
+    p.setFeature(Feature.PERSON, Person.SECOND);
+    return realiser.realise(p).toString();
   }
 
   // First attempt, not supposed to be used, leaving for historical consulting purposes.
