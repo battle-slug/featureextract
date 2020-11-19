@@ -2,7 +2,7 @@ This is a basic project for extracting features from texts.
 
 It uses local Spark as a library for now without the connecting to a cluster functionality.
 
-Current state:
+Current state words analysis:
 1. Reads text from *.txt file.
 2. Breaks into words.
 3. Filters out stop-words ('a', 'the', 'I' etc.).
@@ -12,11 +12,28 @@ Current state:
 7. Maps plurals to singulars ('apples' become 'apple').
 8. Maps verb forms to the Present tense, second person (it doesn't matter if it's not infinitive,
 the main thing they are unified).
-9. Counts words occurrences.
+9. Counts words occurrences and average word length.
 10. Sorts by word occurrence in descending order.
+TODO: introduce buckets; learn how to extract adjectives as a separate feature; reconsider stop words list;
+
+Current state of sentence analysis:
+1. Reads text from *.txt file.
+2. Removes line breaks.
+3. Normalizes spaces.
+4. Removes punctuation.
+5. Removes words containing numeric characters.
+6. Counts total sentences count and average word count in a sentence.
+10. Sorts by sentence size in descending order.
+TODO: introduce buckets; remove Contents(or not?) and Gutenberg info, because it's not being handled
+ correctly when breaking into the sentences and thus adds noise affecting the average; investigate
+ what the extremely long (>50 words) and extremely short (<3 words) sentences are and decide on what
+  to do with them.
+
+
+Bucketing might be based on the info from here
+https://www.researchgate.net/publication/323727149_Variation_of_sentence_length_across_time_and_genre_influence_on_the_syntactic_usage_in_English
+and here http://www.tylervigen.com/literature-statistics
 
 Processing time for a 620kb English text on a 12-core laptop is 10 seconds including Spark engine
 setup.
-
-TODO:
-buckets
+TODO: unit tests; introduce objects for Length, Counter for readability.
