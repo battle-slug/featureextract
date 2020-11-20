@@ -14,6 +14,7 @@ Current state words analysis:
 the main thing they are unified).
 9. Counts words occurrences and average word length.
 10. Sorts by word occurrence in descending order.
+11. Counts average length of a word.
 TODO: introduce buckets; learn how to extract adjectives as a separate feature; reconsider stop words list;
 
 Current state of sentence analysis:
@@ -36,4 +37,4 @@ and here http://www.tylervigen.com/literature-statistics
 
 Processing time for a 620kb English text on a 12-core laptop is 10 seconds including Spark engine
 setup.
-TODO: unit tests; introduce objects for Length, Counter for readability.
+TODO: unit tests;

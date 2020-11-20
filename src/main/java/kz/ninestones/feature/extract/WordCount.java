@@ -1,5 +1,9 @@
 package kz.ninestones.feature.extract;
 
+import kz.ninestones.feature.extract.wrappers.Average;
+import kz.ninestones.feature.extract.wrappers.Counter;
+import kz.ninestones.feature.extract.wrappers.Length;
+import kz.ninestones.feature.extract.wrappers.Word;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.spark.SparkConf;
 import org.apache.spark.api.java.JavaPairRDD;
@@ -32,7 +36,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.text.BreakIterator;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -44,6 +52,7 @@ public class WordCount {
   private static final String TOKENIZER_INPUT = "value";
   private static final String REMOVE_NUMBERS_REGEX = "\\S*\\d+\\S*";
   private static final String REMOVE_PUNCTUATION_REGEX = "[^\\w\\s]";
+  public static final int LINES_TO_SHOW = 50;
 
   private transient SparkSession sparkSession;
   private Dataset<String> text;
@@ -79,10 +88,10 @@ public class WordCount {
 
     String[] defaultStopWords = StopWordsRemover.loadDefaultStopWords(ENGLISH);
 
-    System.out.println("==========Default stop words used:===========");
-    for (String string : defaultStopWords) {
-      System.out.println(string);
-    }
+    //    System.out.println("==========Default stop words used:===========");
+    //    for (String string : defaultStopWords) {
+    //      System.out.println(string);
+    //    }
 
     tokenizer = new Tokenizer().setInputCol(TOKENIZER_INPUT).setOutputCol(TOKENIZER_OUTPUT);
 
@@ -95,68 +104,93 @@ public class WordCount {
 
   private void tokenizeRemoveStopWordsAndCountUniqueWords() {
     text = sparkSession.read().text(this.path).toDF().as(Encoders.STRING());
-    text.show(100);
+    //    text.show(100);
 
     Dataset<Row> tokenized = tokenizer.transform(text);
     Dataset<Row> withoutStopWords = stopWordsRemover.transform(tokenized);
     JavaRDD<Row> filtered = withoutStopWords.select(STOP_WORD_REMOVER_OUTPUT).toJavaRDD();
 
-    JavaRDD<Stream<String>> javaRDDWords =
-        filtered.map(row -> row.getList(0).stream().map(r -> ((String) r)));
-    JavaRDD<String> flatNoPunctuation =
+    JavaRDD<Stream<Word>> javaRDDWords =
+        filtered.map(row -> row.getList(0).stream().map(r -> (new Word((String) r))));
+    JavaRDD<Word> flatNoPunctuation =
         javaRDDWords
             .map(
                 row ->
                     row.map(
                             word ->
                                 // Leave only words
-                                word.replaceAll(REMOVE_PUNCTUATION_REGEX, "")
-                                    // Since it's a raw txt, the underscore is used to emphasize
-                                    // words.
-                                    .replaceAll("_", ""))
+                                new Word(
+                                    word.getValue()
+                                        .replaceAll(REMOVE_PUNCTUATION_REGEX, "")
+                                        // Since it's a raw txt, the underscore is used to emphasize
+                                        // words.
+                                        .replaceAll("_", "")))
                         .collect(Collectors.toList()))
             .flatMap(List::iterator);
-    JavaRDD<String> flatNoNumbers =
-        flatNoPunctuation.filter(word -> !word.matches(REMOVE_NUMBERS_REGEX));
+    JavaRDD<Word> flatNoNumbers =
+        flatNoPunctuation.filter(word -> !word.getValue().matches(REMOVE_NUMBERS_REGEX));
 
-    JavaRDD<String> nonEmptyAndLongerThanOne =
-        flatNoNumbers.filter(r -> r != null && r.length() > 1);
+    JavaRDD<Word> nonEmptyAndLongerThanOne =
+        flatNoNumbers.filter(r -> r.getValue() != null && r.getValue().length() > 1);
 
-    JavaRDD<String> singularForms = nonEmptyAndLongerThanOne.map(WordCount::getSingular);
+    JavaRDD<Word> singularForms =
+        nonEmptyAndLongerThanOne.map(word -> new Word(getSingular(word.getValue())));
 
-    JavaRDD<String> singularAndInfinitive = singularForms.map(WordCount::getInfinitive);
+    JavaRDD<Word> singularAndInfinitive =
+        singularForms.map(word -> new Word(getInfinitive(word.getValue())));
 
     long totalWords = singularAndInfinitive.count();
 
-    JavaPairRDD<String, Integer> countOneByWord =
+    JavaRDD<Average> averageByWord =
+        singularAndInfinitive.map(
+            word -> Average.builder().count(1).sum(word.getValue().length()).build());
+
+    Average averageOfAll =
+        averageByWord.reduce(
+            (c1, c2) ->
+                Average.builder()
+                    .sum(c1.getSum() + c2.getSum())
+                    .count(c1.getCount() + c2.getCount())
+                    .build());
+
+    long averageWordLength = averageOfAll.getSum() / averageOfAll.getCount();
+
+    JavaPairRDD<Word, Counter> countOneByWord =
         singularAndInfinitive.mapToPair(
-            (PairFunction<String, String, Integer>) word -> new Tuple2<>(word, 1));
+            (PairFunction<Word, Word, Counter>) word -> new Tuple2<>(word, new Counter(1)));
 
-    JavaPairRDD<String, Integer> countersByWord =
-        countOneByWord.reduceByKey((Function2<Integer, Integer, Integer>) Integer::sum);
+    JavaPairRDD<Word, Counter> countersByWord =
+        countOneByWord.reduceByKey(
+            (Function2<Counter, Counter, Counter>)
+                (a, b) -> new Counter(a.getValue() + b.getValue()));
 
-    Integer averageWordLength =
-        countersByWord.map(counter -> counter._2).reduce((c1, c2) -> (c1 + c2) / 2);
-
-    JavaPairRDD<Integer, String> wordByCounter =
+    JavaPairRDD<Counter, Word> wordByCounter =
         countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
 
-    JavaPairRDD<Double, String> wordByCounterPercentageInTheText =
+    JavaPairRDD<Double, Word> wordByCounterPercentageInTheText =
         wordByCounter.mapToPair(
             word ->
-                new Tuple2<Double, String>(
+                new Tuple2<Double, Word>(
                     // This gives the number in percents rounded to 3 decimals places.
-                    Math.round((word._1 * 100 / (double) totalWords) * 1000) / 1000.0d, word._2));
+                    Math.round((word._1.getValue() * 100 / (double) totalWords) * 1000) / 1000.0d,
+                    word._2));
 
-    JavaPairRDD<Double, String> wordByCounterSorted =
+    JavaPairRDD<Double, Word> wordByCounterSorted =
         wordByCounterPercentageInTheText.sortByKey(false);
 
     System.out.println(
         String.format(
-            "=====Total words: %s, average length %s ======== ", totalWords, averageWordLength));
+            "===Total words from average object %s, counted by RDD %s, sum of lengths %s, average length %s === ",
+            averageOfAll.getCount(), totalWords, averageOfAll.getSum(), averageWordLength));
     System.out.println("=============Words counts in desc order:===========");
-    for (Tuple2<Double, String> word : wordByCounterSorted.collect()) {
+
+    int counter = 0;
+    for (Tuple2<Double, Word> word : wordByCounterSorted.collect()) {
       System.out.println(word._1 + " " + word._2);
+      if (counter == LINES_TO_SHOW) {
+        break;
+      }
+      counter++;
     }
   }
 
@@ -182,40 +216,66 @@ public class WordCount {
                 JavaConverters.asScalaIteratorConverter(sentences.iterator()).asScala().toSeq(),
                 Runtime.getRuntime().availableProcessors(),
                 ClassTag$.MODULE$.apply(String.class));
-    JavaRDD<String> noTrailingLeadingMultipleSpaces =
-        parallelized.toJavaRDD().map(StringUtils::normalizeSpace);
-
-    long totalSentences = noTrailingLeadingMultipleSpaces.count();
 
     JavaRDD<String> noPunctuation =
-        noTrailingLeadingMultipleSpaces.map(
-            sentence -> sentence.replaceAll(REMOVE_PUNCTUATION_REGEX, "").replaceAll("_", ""));
+        parallelized
+            .toJavaRDD()
+            .map(
+                sentence ->
+                    sentence.replaceAll(REMOVE_PUNCTUATION_REGEX, " ").replaceAll("_", " "));
     JavaRDD<String> noPunctuationNoNumbers =
         noPunctuation.map(sentence -> sentence.replaceAll(REMOVE_NUMBERS_REGEX, ""));
 
-    JavaRDD<Integer> sentenceLengthsInWords =
-        noPunctuationNoNumbers.map(sentence -> sentence.split(" ").length);
+    JavaRDD<String> noTrailingLeadingMultipleSpaces =
+        noPunctuationNoNumbers.map(StringUtils::normalizeSpace);
 
-    Integer averageSentenceLength = sentenceLengthsInWords.reduce((s1, s2) -> (s1 + s2) / 2);
+    long totalSentences = noTrailingLeadingMultipleSpaces.count();
 
-    JavaPairRDD<Integer, Integer> countersByLengths =
+    JavaRDD<Length> sentenceLengthsInWords =
+        noTrailingLeadingMultipleSpaces.map(sentence -> new Length(sentence.split(" ").length));
+
+    JavaRDD<Average> lengths =
+        sentenceLengthsInWords.map(
+            length -> Average.builder().count(1).sum(length.getValue()).build());
+
+    Average averageSentenceLength =
+        lengths.reduce(
+            (c1, c2) ->
+                Average.builder()
+                    .sum(c1.getSum() + c2.getSum())
+                    .count(c1.getCount() + c2.getCount())
+                    .build());
+
+    JavaPairRDD<Length, Counter> countersByLengths =
         sentenceLengthsInWords
-            .mapToPair((PairFunction<Integer, Integer, Integer>) length -> new Tuple2<>(length, 1))
-            .reduceByKey(Integer::sum);
+            .mapToPair(
+                (PairFunction<Length, Length, Counter>)
+                    length -> new Tuple2<>(length, new Counter(1)))
+            .reduceByKey((c1, c2) -> new Counter(c1.getValue() + c2.getValue()));
 
-    JavaPairRDD<Integer, Integer> lengthByCounter =
+    JavaPairRDD<Counter, Length> lengthByCounter =
         countersByLengths.mapToPair(counter -> new Tuple2<>(counter._2, counter._1));
 
-    JavaPairRDD<Integer, Integer> sortedCounters = lengthByCounter.sortByKey(false);
+    JavaPairRDD<Counter, Length> sortedCounters =
+        lengthByCounter.sortByKey(getCounterComparator(), false);
 
     System.out.println(
         String.format(
             "=====Total sentences: %s, average length %s ======== ",
-            totalSentences, averageSentenceLength));
+            totalSentences, averageSentenceLength.getSum() / averageSentenceLength.getCount()));
     System.out.println("=============Sentence sizes counts in desc order:===========");
-    for (Tuple2<Integer, Integer> sentence : sortedCounters.collect()) {
+    int counter = 0;
+    for (Tuple2<Counter, Length> sentence : sortedCounters.collect()) {
       System.out.println(sentence._1 + " " + sentence._2);
+      if (counter == LINES_TO_SHOW) {
+        break;
+      }
+      counter++;
     }
+  }
+
+  private static SerializableComparator<Counter> getCounterComparator() {
+    return (c1, c2) -> (int) (c1.getValue() - c2.getValue());
   }
 
   private static String getSingular(String word) {
