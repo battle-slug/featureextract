@@ -77,8 +77,6 @@ public class WordCount {
     wordCount.processWords();
     wordCount.tokenizeAndCountSentences(path);
 
-    WordCount.getPOSForSingleWord("red8");
-
     long end = System.currentTimeMillis();
     System.out.println(
         String.format(
@@ -89,11 +87,6 @@ public class WordCount {
   public WordCount(String pathToFile, String appName, String master) {
     this.sparkSession = SparkSession.builder().appName(appName).master(master).getOrCreate();
     this.path = pathToFile;
-
-    //    System.out.println("==========Default stop words used:===========");
-    //    for (String string : defaultStopWords) {
-    //      System.out.println(string);
-    //    }
 
     tokenizer = new Tokenizer().setInputCol(TOKENIZER_INPUT).setOutputCol(TOKENIZER_OUTPUT);
 
