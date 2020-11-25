@@ -5,10 +5,12 @@ import edu.stanford.nlp.pipeline.StanfordCoreNLP;
 import kz.ninestones.feature.extract.wrappers.Average;
 import kz.ninestones.feature.extract.wrappers.Counter;
 import kz.ninestones.feature.extract.wrappers.Length;
+import kz.ninestones.feature.extract.wrappers.NltkEnglishStopWords;
 import kz.ninestones.feature.extract.wrappers.PartOfSpeech;
 import kz.ninestones.feature.extract.wrappers.Word;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.spark.SparkConf;
+import edu.stanford.nlp.util.logging.RedwoodConfiguration;
 import org.apache.spark.api.java.JavaPairRDD;
 import org.apache.spark.api.java.JavaRDD;
 import org.apache.spark.api.java.JavaSparkContext;
@@ -56,7 +58,7 @@ public class WordCount {
   private static final String TOKENIZER_INPUT = "value";
   private static final String REMOVE_NUMBERS_REGEX = "\\S*\\d+\\S*";
   private static final String REMOVE_PUNCTUATION_REGEX = "[^\\w\\s]";
-  public static final int LINES_TO_SHOW = 50;
+  private static final int LINES_TO_SHOW = 50;
 
   private transient SparkSession sparkSession;
   private Dataset<String> text;
@@ -92,8 +94,6 @@ public class WordCount {
     this.sparkSession = SparkSession.builder().appName(appName).master(master).getOrCreate();
     this.path = pathToFile;
 
-    String[] defaultStopWords = StopWordsRemover.loadDefaultStopWords(ENGLISH);
-
     //    System.out.println("==========Default stop words used:===========");
     //    for (String string : defaultStopWords) {
     //      System.out.println(string);
@@ -105,7 +105,7 @@ public class WordCount {
         new StopWordsRemover()
             .setInputCol(TOKENIZER_OUTPUT)
             .setOutputCol(STOP_WORD_REMOVER_OUTPUT)
-            .setStopWords(defaultStopWords);
+            .setStopWords(NltkEnglishStopWords.get());
   }
 
   private void processWords() {
@@ -300,6 +300,8 @@ public class WordCount {
 
   // https://www.ling.upenn.edu/courses/Fall_2003/ling001/penn_treebank_pos.html
   private static PartOfSpeech getPOS(String word) {
+    // Disable logging
+    RedwoodConfiguration.current().clear().apply();
     // set up pipeline properties
     Properties props = new Properties();
     // set the list of annotators to run

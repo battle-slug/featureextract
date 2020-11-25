@@ -16,8 +16,7 @@ the main thing they are unified).
 10. Sorts by word occurrence in descending order.
 11. Counts average length of a word.
 12. Does part-of-speech tagging (noun, verb etc.) and counts each POS usage.
-TODO: introduce buckets; reconsider stop words list; generalize POS tagging (have all verb forms to
- be considered just a verb)
+TODO: introduce buckets; generalize POS tagging (have all verb forms to be considered just a verb)
 For POS tagging the following libraries can be used:
 https://lexsrv3.nlm.nih.gov/LexSysGroup/Projects/lexicon/current/web/
 https://spacy.io
@@ -41,7 +40,7 @@ Bucketing might be based on the info from here
 https://www.researchgate.net/publication/323727149_Variation_of_sentence_length_across_time_and_genre_influence_on_the_syntactic_usage_in_English
 and here http://www.tylervigen.com/literature-statistics
 
-Processing time for a 620kb English text on a 12-core laptop is 10 seconds including Spark engine
+Processing time for a 620kb English text on a 12-core laptop is 20 seconds including Spark engine
 setup.
 TODO: unit tests;
 
