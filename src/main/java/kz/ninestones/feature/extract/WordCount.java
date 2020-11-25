@@ -1,8 +1,11 @@
 package kz.ninestones.feature.extract;
 
+import edu.stanford.nlp.pipeline.CoreDocument;
+import edu.stanford.nlp.pipeline.StanfordCoreNLP;
 import kz.ninestones.feature.extract.wrappers.Average;
 import kz.ninestones.feature.extract.wrappers.Counter;
 import kz.ninestones.feature.extract.wrappers.Length;
+import kz.ninestones.feature.extract.wrappers.PartOfSpeech;
 import kz.ninestones.feature.extract.wrappers.Word;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.spark.SparkConf;
@@ -41,6 +44,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -72,8 +76,10 @@ public class WordCount {
     String path = "C:\\Users\\0\\Downloads\\63495-0.txt";
     long start = System.currentTimeMillis();
     WordCount wordCount = new WordCount(path, appName, masterUrl);
-    wordCount.tokenizeRemoveStopWordsAndCountUniqueWords();
+    wordCount.processWords();
     wordCount.tokenizeAndCountSentences(path);
+
+    WordCount.getPOS("red8");
 
     long end = System.currentTimeMillis();
     System.out.println(
@@ -102,7 +108,7 @@ public class WordCount {
             .setStopWords(defaultStopWords);
   }
 
-  private void tokenizeRemoveStopWordsAndCountUniqueWords() {
+  private void processWords() {
     text = sparkSession.read().text(this.path).toDF().as(Encoders.STRING());
     //    text.show(100);
 
@@ -141,6 +147,20 @@ public class WordCount {
 
     long totalWords = singularAndInfinitive.count();
 
+    JavaPairRDD<PartOfSpeech, Counter> oneByPos =
+        singularAndInfinitive.mapToPair(
+            (PairFunction<Word, PartOfSpeech, Counter>)
+                word -> new Tuple2<>(getPOS(word.getValue()), new Counter(1)));
+
+    JavaPairRDD<PartOfSpeech, Counter> counterByPos =
+        oneByPos.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
+
+    System.out.println("======Parts of the speech with counters======");
+
+    for (Tuple2<PartOfSpeech, Counter> tuple : counterByPos.collect()) {
+      System.out.println(tuple._1 + " -> " + tuple._2.getValue());
+    }
+
     JavaRDD<Average> averageByWord =
         singularAndInfinitive.map(
             word -> Average.builder().count(1).sum(word.getValue().length()).build());
@@ -164,6 +184,8 @@ public class WordCount {
             (Function2<Counter, Counter, Counter>)
                 (a, b) -> new Counter(a.getValue() + b.getValue()));
 
+    long totalUniqueWords = countersByWord.keys().count();
+
     JavaPairRDD<Counter, Word> wordByCounter =
         countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
 
@@ -180,8 +202,10 @@ public class WordCount {
 
     System.out.println(
         String.format(
-            "===Total words from average object %s, counted by RDD %s, sum of lengths %s, average length %s === ",
-            averageOfAll.getCount(), totalWords, averageOfAll.getSum(), averageWordLength));
+            "===Total words from average object %s, total unique words %s, sum of lengths %s, "
+                + "average length"
+                + " %s === ",
+            averageOfAll.getCount(), totalUniqueWords, averageOfAll.getSum(), averageWordLength));
     System.out.println("=============Words counts in desc order:===========");
 
     int counter = 0;
@@ -272,6 +296,20 @@ public class WordCount {
       }
       counter++;
     }
+  }
+
+  // https://www.ling.upenn.edu/courses/Fall_2003/ling001/penn_treebank_pos.html
+  private static PartOfSpeech getPOS(String word) {
+    // set up pipeline properties
+    Properties props = new Properties();
+    // set the list of annotators to run
+    props.setProperty("annotators", "tokenize,ssplit,pos");
+    // build pipeline
+    StanfordCoreNLP pipeline = new StanfordCoreNLP(props);
+    // create a document object
+    CoreDocument document = pipeline.processToCoreDocument(word);
+    // display tokens
+    return PartOfSpeech.get(document.tokens().get(0).tag());
   }
 
   private static SerializableComparator<Counter> getCounterComparator() {
