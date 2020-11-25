@@ -2,6 +2,7 @@ package kz.ninestones.feature.extract;
 
 import edu.stanford.nlp.pipeline.CoreDocument;
 import edu.stanford.nlp.pipeline.StanfordCoreNLP;
+import edu.stanford.nlp.util.logging.RedwoodConfiguration;
 import kz.ninestones.feature.extract.wrappers.Average;
 import kz.ninestones.feature.extract.wrappers.Counter;
 import kz.ninestones.feature.extract.wrappers.Length;
@@ -9,11 +10,8 @@ import kz.ninestones.feature.extract.wrappers.NltkEnglishStopWords;
 import kz.ninestones.feature.extract.wrappers.PartOfSpeech;
 import kz.ninestones.feature.extract.wrappers.Word;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.spark.SparkConf;
-import edu.stanford.nlp.util.logging.RedwoodConfiguration;
 import org.apache.spark.api.java.JavaPairRDD;
 import org.apache.spark.api.java.JavaRDD;
-import org.apache.spark.api.java.JavaSparkContext;
 import org.apache.spark.api.java.function.Function2;
 import org.apache.spark.api.java.function.PairFunction;
 import org.apache.spark.ml.feature.StopWordsRemover;
@@ -42,10 +40,8 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.text.BreakIterator;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -81,7 +77,7 @@ public class WordCount {
     wordCount.processWords();
     wordCount.tokenizeAndCountSentences(path);
 
-    WordCount.getPOS("red8");
+    WordCount.getPOSForSingleWord("red8");
 
     long end = System.currentTimeMillis();
     System.out.println(
@@ -140,17 +136,17 @@ public class WordCount {
         flatNoNumbers.filter(r -> r.getValue() != null && r.getValue().length() > 1);
 
     JavaRDD<Word> singularForms =
-        nonEmptyAndLongerThanOne.map(word -> new Word(getSingular(word.getValue())));
+        nonEmptyAndLongerThanOne.map(word -> new Word(getSingularIfNoun(word.getValue())));
 
     JavaRDD<Word> singularAndInfinitive =
-        singularForms.map(word -> new Word(getInfinitive(word.getValue())));
+        singularForms.map(word -> new Word(getBaseIfVerb(word.getValue())));
 
     long totalWords = singularAndInfinitive.count();
 
     JavaPairRDD<PartOfSpeech, Counter> oneByPos =
         singularAndInfinitive.mapToPair(
             (PairFunction<Word, PartOfSpeech, Counter>)
-                word -> new Tuple2<>(getPOS(word.getValue()), new Counter(1)));
+                word -> new Tuple2<>(getPOSForSingleWord(word.getValue()), new Counter(1)));
 
     JavaPairRDD<PartOfSpeech, Counter> counterByPos =
         oneByPos.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
@@ -299,7 +295,7 @@ public class WordCount {
   }
 
   // https://www.ling.upenn.edu/courses/Fall_2003/ling001/penn_treebank_pos.html
-  private static PartOfSpeech getPOS(String word) {
+  private static PartOfSpeech getPOSForSingleWord(String word) {
     // Disable logging
     RedwoodConfiguration.current().clear().apply();
     // set up pipeline properties
@@ -318,41 +314,17 @@ public class WordCount {
     return (c1, c2) -> (int) (c1.getValue() - c2.getValue());
   }
 
-  private static String getSingular(String word) {
+  private static String getSingularIfNoun(String word) {
     NPPhraseSpec subject = nlgFactory.createNounPhrase(word);
     subject.setFeature(Feature.NUMBER, NumberAgreement.SINGULAR);
     return realiser.realise(subject.getNoun()).toString();
   }
 
-  private static String getInfinitive(String word) {
+  private static String getBaseIfVerb(String word) {
     SPhraseSpec p = nlgFactory.createClause();
     p.setVerb(word);
     p.setFeature(Feature.TENSE, Tense.PRESENT);
     p.setFeature(Feature.PERSON, Person.SECOND);
     return realiser.realise(p).toString();
-  }
-
-  // First attempt, not supposed to be used, leaving for historical consulting purposes.
-  private static void countWordsUsingRDD(String appName, String master) {
-    SparkConf conf = new SparkConf().setAppName(appName).setMaster(master);
-    JavaSparkContext sc = new JavaSparkContext(conf);
-
-    JavaRDD<String> stringJavaRDD = sc.textFile("C:\\Users\\0\\Downloads\\63495-0.txt");
-
-    Map<String, Long> flattenedRdd =
-        stringJavaRDD
-            .map(r -> r.replaceAll("[^\\w\\s]", ""))
-            .map(r -> Arrays.asList(r.split(" ")))
-            .flatMap(List::iterator)
-            .map(String::toLowerCase)
-            .countByValue();
-
-    java.util.Iterator<String> stringIterator = flattenedRdd.keySet().iterator();
-    int n = 100;
-    System.out.println("<======Output first " + n + " words with their counters.");
-    for (int i = 0; i < n; i++) {
-      String next = stringIterator.next();
-      System.out.println(next + " " + flattenedRdd.get(next));
-    }
   }
 }
