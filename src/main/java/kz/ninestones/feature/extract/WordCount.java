@@ -4,6 +4,9 @@ import edu.stanford.nlp.pipeline.CoreDocument;
 import edu.stanford.nlp.pipeline.StanfordCoreNLP;
 import edu.stanford.nlp.util.logging.RedwoodConfiguration;
 import kz.ninestones.feature.extract.wrappers.Average;
+import kz.ninestones.feature.extract.wrappers.BucketAverageSentenceOrWordLength;
+import kz.ninestones.feature.extract.wrappers.BucketPercentage;
+import kz.ninestones.feature.extract.wrappers.BucketTextLengthInThousandWords;
 import kz.ninestones.feature.extract.wrappers.Counter;
 import kz.ninestones.feature.extract.wrappers.Length;
 import kz.ninestones.feature.extract.wrappers.NltkEnglishStopWords;
@@ -150,17 +153,21 @@ public class WordCount {
     JavaPairRDD<PartOfSpeechBase, Counter> counterByPosBase =
         oneByPosBase.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
 
-    JavaPairRDD<Double, PartOfSpeechBase> posBaseByPercentage =
+    JavaPairRDD<Long, PartOfSpeechBase> posBaseByPercentage =
         counterByPosBase.mapToPair(
             pos ->
-                new Tuple2<Double, PartOfSpeechBase>(
-                    // This gives the number in percents rounded to 3 decimals places.
-                    Math.round((pos._2.getValue() * 100 / (double) totalWords) * 1000) / 1000.0d,
-                    pos._1));
+                new Tuple2<Long, PartOfSpeechBase>((pos._2.getValue() * 100 / totalWords), pos._1));
+
+    JavaPairRDD<BucketPercentage, PartOfSpeechBase> posBaseByBucket =
+        posBaseByPercentage.mapToPair(pos -> new Tuple2<>(bucketizePercentage(pos._1), pos._2));
 
     System.out.println("======Parts of the speech BASE with percentage======");
 
-    for (Tuple2<Double, PartOfSpeechBase> tuple : posBaseByPercentage.collect()) {
+    for (Tuple2<BucketPercentage, PartOfSpeechBase> tuple : posBaseByBucket.collect()) {
+      System.out.println(tuple._2 + " -> " + tuple._1);
+    }
+
+    for (Tuple2<Long, PartOfSpeechBase> tuple : posBaseByPercentage.collect()) {
       System.out.println(tuple._2 + " -> " + tuple._1);
     }
 
@@ -214,10 +221,15 @@ public class WordCount {
 
     System.out.println(
         String.format(
-            "===Total words from average object %s, total unique words %s, sum of lengths %s, "
-                + "average length"
-                + " %s === ",
-            averageOfAll.getCount(), totalUniqueWords, averageOfAll.getSum(), averageWordLength));
+            "===Total words from average object %s, total words bucket %s, total unique words %s,"
+                + " sum of lengths %s, "
+                + "average length %s, average length bucket %s === ",
+            averageOfAll.getCount(),
+            bucketizeThousandCounter(averageOfAll.getCount()),
+            totalUniqueWords,
+            averageOfAll.getSum(),
+            averageWordLength,
+            bucketizeIntegerCounter(averageWordLength)));
     System.out.println("=============Words counts in desc order:===========");
 
     int counter = 0;
@@ -228,23 +240,6 @@ public class WordCount {
       }
       counter++;
     }
-  }
-
-  private static PartOfSpeechBase getPosBase(PartOfSpeech partOfSpeech) {
-    String tag = partOfSpeech.getTag();
-    if (tag.startsWith("VB")) {
-      return PartOfSpeechBase.VERB;
-    } else if (tag.startsWith("N")) {
-      return PartOfSpeechBase.NOUN;
-    } else if (tag.startsWith("JJ")) {
-      return PartOfSpeechBase.ADJECTIVE;
-    } else if (tag.startsWith("RB")) {
-      return PartOfSpeechBase.ADVERB;
-    } else if (tag.startsWith("FW")) {
-      return PartOfSpeechBase.FOREIGN_WORD;
-    }
-
-    return PartOfSpeechBase.UNKNOWN;
   }
 
   public void tokenizeAndCountSentences(String path) throws IOException {
@@ -312,10 +307,14 @@ public class WordCount {
     JavaPairRDD<Counter, Length> sortedCounters =
         lengthByCounter.sortByKey(getCounterComparator(), false);
 
+    long averageSentenceLengthInt =
+        averageSentenceLength.getSum() / averageSentenceLength.getCount();
     System.out.println(
         String.format(
-            "=====Total sentences: %s, average length %s ======== ",
-            totalSentences, averageSentenceLength.getSum() / averageSentenceLength.getCount()));
+            "=====Total sentences: %s, average length %s, average length bucket %s ======== ",
+            totalSentences,
+            averageSentenceLengthInt,
+            bucketizeIntegerCounter(averageSentenceLengthInt)));
     System.out.println("=============Sentence sizes counts in desc order:===========");
     int counter = 0;
     for (Tuple2<Counter, Length> sentence : sortedCounters.collect()) {
@@ -328,6 +327,7 @@ public class WordCount {
   }
 
   // https://www.ling.upenn.edu/courses/Fall_2003/ling001/penn_treebank_pos.html
+
   private static PartOfSpeech getPOSForSingleWord(String word) {
     // Disable logging
     RedwoodConfiguration.current().clear().apply();
@@ -359,5 +359,85 @@ public class WordCount {
     p.setFeature(Feature.TENSE, Tense.PRESENT);
     p.setFeature(Feature.PERSON, Person.SECOND);
     return realiser.realise(p).toString();
+  }
+
+  private static BucketPercentage bucketizePercentage(Long percentage) {
+    if (percentage < 5) {
+      return BucketPercentage.LESS_THAN_5;
+    } else if (percentage == 5 || percentage < 10) {
+      return BucketPercentage.BETWEEN_5_10;
+    } else if (percentage == 10 || percentage < 20) {
+      return BucketPercentage.BETWEEN_10_20;
+    } else if (percentage == 20 || percentage < 30) {
+      return BucketPercentage.BETWEEN_20_30;
+    } else if (percentage == 30 || percentage < 40) {
+      return BucketPercentage.BETWEEN_30_40;
+    } else if (percentage == 40 || percentage < 50) {
+      return BucketPercentage.BETWEEN_40_50;
+    } else {
+      return BucketPercentage.GREATER_THAN_50;
+    }
+  }
+
+  private static BucketTextLengthInThousandWords bucketizeThousandCounter(Long counter) {
+    long counterThousandsRounded = counter / 1000;
+
+    long remainder = counter % 1000;
+    if (remainder > 500) {
+      counterThousandsRounded++;
+    }
+
+    if (counterThousandsRounded < 10) {
+      return BucketTextLengthInThousandWords.LESS_THAN_10;
+    } else if (counterThousandsRounded < 30) {
+      return BucketTextLengthInThousandWords.BETWEEN_10_30;
+    } else if (counterThousandsRounded < 50) {
+      return BucketTextLengthInThousandWords.BETWEEN_30_50;
+    } else if (counterThousandsRounded < 70) {
+      return BucketTextLengthInThousandWords.BETWEEN_50_70;
+    } else if (counterThousandsRounded < 90) {
+      return BucketTextLengthInThousandWords.BETWEEN_70_90;
+    } else if (counterThousandsRounded < 110) {
+      return BucketTextLengthInThousandWords.BETWEEN_90_110;
+    } else if (counterThousandsRounded < 140) {
+      return BucketTextLengthInThousandWords.BETWEEN_110_140;
+    } else {
+      return BucketTextLengthInThousandWords.GREATER_THAN_140;
+    }
+  }
+
+  private static BucketAverageSentenceOrWordLength bucketizeIntegerCounter(Long counter) {
+    if (counter < 5) {
+      return BucketAverageSentenceOrWordLength.LESS_THAN_5;
+    } else if (counter == 5 || counter < 10) {
+      return BucketAverageSentenceOrWordLength.BETWEEN_5_10;
+    } else if (counter == 10 || counter < 20) {
+      return BucketAverageSentenceOrWordLength.BETWEEN_10_20;
+    } else if (counter == 20 || counter < 30) {
+      return BucketAverageSentenceOrWordLength.BETWEEN_20_30;
+    } else if (counter == 30 || counter < 40) {
+      return BucketAverageSentenceOrWordLength.BETWEEN_30_40;
+    } else if (counter == 40 || counter < 50) {
+      return BucketAverageSentenceOrWordLength.BETWEEN_40_50;
+    } else {
+      return BucketAverageSentenceOrWordLength.GREATER_THAN_50;
+    }
+  }
+
+  private static PartOfSpeechBase getPosBase(PartOfSpeech partOfSpeech) {
+    String tag = partOfSpeech.getTag();
+    if (tag.startsWith("VB")) {
+      return PartOfSpeechBase.VERB;
+    } else if (tag.startsWith("N")) {
+      return PartOfSpeechBase.NOUN;
+    } else if (tag.startsWith("JJ")) {
+      return PartOfSpeechBase.ADJECTIVE;
+    } else if (tag.startsWith("RB")) {
+      return PartOfSpeechBase.ADVERB;
+    } else if (tag.startsWith("FW")) {
+      return PartOfSpeechBase.FOREIGN_WORD;
+    }
+
+    return PartOfSpeechBase.UNKNOWN;
   }
 }

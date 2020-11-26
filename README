@@ -16,7 +16,7 @@ the main thing they are unified).
 10. Sorts by word occurrence in descending order.
 11. Counts average length of a word.
 12. Does part-of-speech tagging (noun, verb etc.) and counts each POS usage percentage.
-TODO: introduce buckets; generalize POS tagging (have all verb forms to be considered just a verb)
+13. Represents key values as buckets.
 For POS tagging the following libraries can be used:
 https://lexsrv3.nlm.nih.gov/LexSysGroup/Projects/lexicon/current/web/
 https://spacy.io
@@ -31,7 +31,8 @@ Current state of sentence analysis:
 5. Removes words containing numeric characters.
 6. Counts total sentences count and average word count in a sentence.
 10. Sorts by sentence size in descending order.
-TODO: introduce buckets; remove Contents(or not?) and Gutenberg info, because it's not being handled
+11. Represents key values as buckets.
+TODO: remove Contents(or not?) and Gutenberg info, because it's not being handled
  correctly when breaking into the sentences and thus adds noise affecting the average; investigate
  what the extremely long (>50 words) and extremely short (<3 words) sentences are and decide on what
   to do with them.
@@ -42,5 +43,5 @@ and here http://www.tylervigen.com/literature-statistics
 
 Processing time for a 620kb English text on a 12-core laptop is 20 seconds including Spark engine
 setup.
-TODO: unit tests;
+TODO: unit tests; loading to the database;
 

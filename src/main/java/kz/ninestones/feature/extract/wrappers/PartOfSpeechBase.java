@@ -14,6 +14,8 @@ public enum PartOfSpeechBase {
   ADVERB,
   FOREIGN_WORD,
   NOUN,
+  /* All verbs excluding modal verbs.
+   */
   VERB,
   /* This category includes all verbs that don't take an -s ending in the
    * third person singular present: can, could, (dare), may, might, must,
