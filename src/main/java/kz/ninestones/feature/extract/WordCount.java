@@ -8,6 +8,7 @@ import kz.ninestones.feature.extract.wrappers.Counter;
 import kz.ninestones.feature.extract.wrappers.Length;
 import kz.ninestones.feature.extract.wrappers.NltkEnglishStopWords;
 import kz.ninestones.feature.extract.wrappers.PartOfSpeech;
+import kz.ninestones.feature.extract.wrappers.PartOfSpeechBase;
 import kz.ninestones.feature.extract.wrappers.Word;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.spark.api.java.JavaPairRDD;
@@ -141,6 +142,28 @@ public class WordCount {
             (PairFunction<Word, PartOfSpeech, Counter>)
                 word -> new Tuple2<>(getPOSForSingleWord(word.getValue()), new Counter(1)));
 
+    JavaPairRDD<PartOfSpeechBase, Counter> oneByPosBase =
+        oneByPos.mapToPair(
+            (PairFunction<Tuple2<PartOfSpeech, Counter>, PartOfSpeechBase, Counter>)
+                tuple -> new Tuple2<>(getPosBase(tuple._1), tuple._2));
+
+    JavaPairRDD<PartOfSpeechBase, Counter> counterByPosBase =
+        oneByPosBase.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
+
+    JavaPairRDD<Double, PartOfSpeechBase> posBaseByPercentage =
+        counterByPosBase.mapToPair(
+            pos ->
+                new Tuple2<Double, PartOfSpeechBase>(
+                    // This gives the number in percents rounded to 3 decimals places.
+                    Math.round((pos._2.getValue() * 100 / (double) totalWords) * 1000) / 1000.0d,
+                    pos._1));
+
+    System.out.println("======Parts of the speech BASE with percentage======");
+
+    for (Tuple2<Double, PartOfSpeechBase> tuple : posBaseByPercentage.collect()) {
+      System.out.println(tuple._2 + " -> " + tuple._1);
+    }
+
     JavaPairRDD<PartOfSpeech, Counter> counterByPos =
         oneByPos.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
 
@@ -186,7 +209,7 @@ public class WordCount {
                     Math.round((word._1.getValue() * 100 / (double) totalWords) * 1000) / 1000.0d,
                     word._2));
 
-    JavaPairRDD<Double, Word> wordByCounterSorted =
+    JavaPairRDD<Double, Word> wordByPercentageSorted =
         wordByCounterPercentageInTheText.sortByKey(false);
 
     System.out.println(
@@ -198,13 +221,30 @@ public class WordCount {
     System.out.println("=============Words counts in desc order:===========");
 
     int counter = 0;
-    for (Tuple2<Double, Word> word : wordByCounterSorted.collect()) {
+    for (Tuple2<Double, Word> word : wordByPercentageSorted.collect()) {
       System.out.println(word._1 + " " + word._2);
       if (counter == LINES_TO_SHOW) {
         break;
       }
       counter++;
     }
+  }
+
+  private static PartOfSpeechBase getPosBase(PartOfSpeech partOfSpeech) {
+    String tag = partOfSpeech.getTag();
+    if (tag.startsWith("VB")) {
+      return PartOfSpeechBase.VERB;
+    } else if (tag.startsWith("N")) {
+      return PartOfSpeechBase.NOUN;
+    } else if (tag.startsWith("JJ")) {
+      return PartOfSpeechBase.ADJECTIVE;
+    } else if (tag.startsWith("RB")) {
+      return PartOfSpeechBase.ADVERB;
+    } else if (tag.startsWith("FW")) {
+      return PartOfSpeechBase.FOREIGN_WORD;
+    }
+
+    return PartOfSpeechBase.UNKNOWN;
   }
 
   public void tokenizeAndCountSentences(String path) throws IOException {

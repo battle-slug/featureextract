@@ -15,7 +15,7 @@ the main thing they are unified).
 9. Counts words occurrences and average word length.
 10. Sorts by word occurrence in descending order.
 11. Counts average length of a word.
-12. Does part-of-speech tagging (noun, verb etc.) and counts each POS usage.
+12. Does part-of-speech tagging (noun, verb etc.) and counts each POS usage percentage.
 TODO: introduce buckets; generalize POS tagging (have all verb forms to be considered just a verb)
 For POS tagging the following libraries can be used:
 https://lexsrv3.nlm.nih.gov/LexSysGroup/Projects/lexicon/current/web/

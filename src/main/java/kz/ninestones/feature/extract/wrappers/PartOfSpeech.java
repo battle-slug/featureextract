@@ -110,7 +110,7 @@ public enum PartOfSpeech {
     this.tag = tag;
   }
 
-  protected String getTag() {
+  public String getTag() {
     return this.tag;
   }
 
