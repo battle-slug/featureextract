@@ -1,4 +1,4 @@
-package kz.ninestones.feature.extract.wrappers;
+package kz.ninestones.feature.wrappers;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -8,9 +8,9 @@ import lombok.NoArgsConstructor;
 import java.io.Serializable;
 
 @Data
+@EqualsAndHashCode
 @NoArgsConstructor
 @AllArgsConstructor
-@EqualsAndHashCode
-public class Sentence implements Serializable {
-    private String value;
+public class Counter  implements Serializable {
+    private long value;
 }

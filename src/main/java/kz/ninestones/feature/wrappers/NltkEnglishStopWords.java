@@ -1,4 +1,4 @@
-package kz.ninestones.feature.extract.wrappers;
+package kz.ninestones.feature.wrappers;
 
 import java.util.Arrays;
 

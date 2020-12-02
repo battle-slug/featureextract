@@ -1,4 +1,4 @@
-package kz.ninestones.feature.extract.wrappers;
+package kz.ninestones.feature.wrappers;
 
 /**
  * Basic buckets intended for using with POS. Lower boundary inclusive, upper boundary exclusive.

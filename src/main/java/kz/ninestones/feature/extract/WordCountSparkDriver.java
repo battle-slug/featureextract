@@ -3,16 +3,19 @@ package kz.ninestones.feature.extract;
 import edu.stanford.nlp.pipeline.CoreDocument;
 import edu.stanford.nlp.pipeline.StanfordCoreNLP;
 import edu.stanford.nlp.util.logging.RedwoodConfiguration;
-import kz.ninestones.feature.extract.wrappers.Average;
-import kz.ninestones.feature.extract.wrappers.BucketAverageSentenceOrWordLength;
-import kz.ninestones.feature.extract.wrappers.BucketPercentage;
-import kz.ninestones.feature.extract.wrappers.BucketTextLengthInThousandWords;
-import kz.ninestones.feature.extract.wrappers.Counter;
-import kz.ninestones.feature.extract.wrappers.Length;
-import kz.ninestones.feature.extract.wrappers.NltkEnglishStopWords;
-import kz.ninestones.feature.extract.wrappers.PartOfSpeech;
-import kz.ninestones.feature.extract.wrappers.PartOfSpeechBase;
-import kz.ninestones.feature.extract.wrappers.Word;
+import kz.ninestones.feature.repository.entity.ComputedFeature;
+import kz.ninestones.feature.wrappers.Average;
+import kz.ninestones.feature.wrappers.BucketAverageSentenceOrWordLength;
+import kz.ninestones.feature.wrappers.BucketPercentage;
+import kz.ninestones.feature.wrappers.BucketTextLengthInThousandWords;
+import kz.ninestones.feature.wrappers.BucketThousandUniqueWords;
+import kz.ninestones.feature.wrappers.Counter;
+import kz.ninestones.feature.wrappers.Length;
+import kz.ninestones.feature.wrappers.NltkEnglishStopWords;
+import kz.ninestones.feature.wrappers.PartOfSpeech;
+import kz.ninestones.feature.wrappers.PartOfSpeechBase;
+import kz.ninestones.feature.wrappers.Word;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.spark.api.java.JavaPairRDD;
 import org.apache.spark.api.java.JavaRDD;
@@ -38,10 +41,6 @@ import simplenlg.phrasespec.NPPhraseSpec;
 import simplenlg.phrasespec.SPhraseSpec;
 import simplenlg.realiser.english.Realiser;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,9 +49,9 @@ import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-public class WordCount {
+@Slf4j
+public class WordCountSparkDriver {
 
-  private static final String ENGLISH = "english";
   private static final String TOKENIZER_OUTPUT = "words";
   private static final String STOP_WORD_REMOVER_OUTPUT = "filtered";
   private static final String TOKENIZER_INPUT = "value";
@@ -70,27 +69,8 @@ public class WordCount {
   private static final NLGFactory nlgFactory = new NLGFactory(lexicon);
   private static final Realiser realiser = new Realiser(lexicon);
 
-  private final String path;
-
-  public static void main(String[] args) throws IOException {
-    String appName = "featureCreator";
-    String masterUrl = "local[*]";
-    String path = "C:\\Users\\0\\Downloads\\63495-0.txt";
-    long start = System.currentTimeMillis();
-    WordCount wordCount = new WordCount(path, appName, masterUrl);
-    wordCount.processWords();
-    wordCount.tokenizeAndCountSentences(path);
-
-    long end = System.currentTimeMillis();
-    System.out.println(
-        String.format(
-            "========Total running time %s minutes========",
-            Math.round((double) (end - start) / 1000 / 60 * 100.0) / 100.0));
-  }
-
-  public WordCount(String pathToFile, String appName, String master) {
+  public WordCountSparkDriver(String appName, String master) {
     this.sparkSession = SparkSession.builder().appName(appName).master(master).getOrCreate();
-    this.path = pathToFile;
 
     tokenizer = new Tokenizer().setInputCol(TOKENIZER_INPUT).setOutputCol(TOKENIZER_OUTPUT);
 
@@ -101,11 +81,53 @@ public class WordCount {
             .setStopWords(NltkEnglishStopWords.get());
   }
 
-  private void processWords() {
-    text = sparkSession.read().text(this.path).toDF().as(Encoders.STRING());
-    //    text.show(100);
+  public ComputedFeature process(String content) {
+    String noLineBreaks = content.replaceAll("\n", " ").replaceAll("\r", " ");
 
-    Dataset<Row> tokenized = tokenizer.transform(text);
+    List<String> sentences = new ArrayList<>();
+
+    BreakIterator iterator = BreakIterator.getSentenceInstance(Locale.US);
+    iterator.setText(noLineBreaks);
+    int start = iterator.first();
+    for (int end = iterator.next(); end != BreakIterator.DONE; start = end, end = iterator.next()) {
+      sentences.add(noLineBreaks.substring(start, end));
+    }
+
+    RDD<String> parallelized =
+        sparkSession
+            .sparkContext()
+            .parallelize(
+                JavaConverters.asScalaIteratorConverter(sentences.iterator()).asScala().toSeq(),
+                Runtime.getRuntime().availableProcessors(),
+                ClassTag$.MODULE$.apply(String.class));
+
+    JavaRDD<String> noPunctuation =
+        parallelized
+            .toJavaRDD()
+            .map(
+                sentence ->
+                    sentence.replaceAll(REMOVE_PUNCTUATION_REGEX, " ").replaceAll("_", " "));
+    JavaRDD<String> noPunctuationNoNumbers =
+        noPunctuation.map(sentence -> sentence.replaceAll(REMOVE_NUMBERS_REGEX, ""));
+
+    JavaRDD<String> noTrailingLeadingMultipleSpaces =
+        noPunctuationNoNumbers.map(StringUtils::normalizeSpace);
+
+    ComputedFeature result = new ComputedFeature();
+
+    processWords(noTrailingLeadingMultipleSpaces, result);
+    tokenizeAndCountSentences(noTrailingLeadingMultipleSpaces, result);
+
+    return result;
+  }
+
+  public void processWords(JavaRDD<String> sentences, ComputedFeature result) {
+    //    text = sparkSession.read().text(path).toDF().as(Encoders.STRING());
+
+    Dataset<String> sentencesDataset =
+        sparkSession.createDataset(sentences.rdd(), Encoders.STRING());
+
+    Dataset<Row> tokenized = tokenizer.transform(sentencesDataset);
     Dataset<Row> withoutStopWords = stopWordsRemover.transform(tokenized);
     JavaRDD<Row> filtered = withoutStopWords.select(STOP_WORD_REMOVER_OUTPUT).toJavaRDD();
 
@@ -161,24 +183,10 @@ public class WordCount {
     JavaPairRDD<BucketPercentage, PartOfSpeechBase> posBaseByBucket =
         posBaseByPercentage.mapToPair(pos -> new Tuple2<>(bucketizePercentage(pos._1), pos._2));
 
-    System.out.println("======Parts of the speech BASE with percentage======");
-
-    for (Tuple2<BucketPercentage, PartOfSpeechBase> tuple : posBaseByBucket.collect()) {
-      System.out.println(tuple._2 + " -> " + tuple._1);
-    }
-
-    for (Tuple2<Long, PartOfSpeechBase> tuple : posBaseByPercentage.collect()) {
-      System.out.println(tuple._2 + " -> " + tuple._1);
-    }
+    setPosBuckets(result, posBaseByBucket);
 
     JavaPairRDD<PartOfSpeech, Counter> counterByPos =
         oneByPos.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
-
-    System.out.println("======Parts of the speech with counters======");
-
-    for (Tuple2<PartOfSpeech, Counter> tuple : counterByPos.collect()) {
-      System.out.println(tuple._1 + " -> " + tuple._2.getValue());
-    }
 
     JavaRDD<Average> averageByWord =
         singularAndInfinitive.map(
@@ -205,82 +213,29 @@ public class WordCount {
 
     long totalUniqueWords = countersByWord.keys().count();
 
-    JavaPairRDD<Counter, Word> wordByCounter =
-        countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
+    //    JavaPairRDD<Counter, Word> wordByCounter =
+    //        countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
 
-    JavaPairRDD<Double, Word> wordByCounterPercentageInTheText =
-        wordByCounter.mapToPair(
-            word ->
-                new Tuple2<Double, Word>(
-                    // This gives the number in percents rounded to 3 decimals places.
-                    Math.round((word._1.getValue() * 100 / (double) totalWords) * 1000) / 1000.0d,
-                    word._2));
+    //    JavaPairRDD<Double, Word> wordByCounterPercentageInTheText =
+    //        wordByCounter.mapToPair(
+    //            word ->
+    //                new Tuple2<Double, Word>(
+    //                    // This gives the number in percents rounded to 3 decimals places.
+    //                    Math.round((word._1.getValue() * 100 / (double) totalWords) * 1000) /
+    // 1000.0d,
+    //                    word._2));
+    //
+    //    JavaPairRDD<Double, Word> wordByPercentageSorted =
+    //        wordByCounterPercentageInTheText.sortByKey(false);
 
-    JavaPairRDD<Double, Word> wordByPercentageSorted =
-        wordByCounterPercentageInTheText.sortByKey(false);
-
-    System.out.println(
-        String.format(
-            "===Total words from average object %s, total words bucket %s, total unique words %s,"
-                + " sum of lengths %s, "
-                + "average length %s, average length bucket %s === ",
-            averageOfAll.getCount(),
-            bucketizeThousandCounter(averageOfAll.getCount()),
-            totalUniqueWords,
-            averageOfAll.getSum(),
-            averageWordLength,
-            bucketizeIntegerCounter(averageWordLength)));
-    System.out.println("=============Words counts in desc order:===========");
-
-    int counter = 0;
-    for (Tuple2<Double, Word> word : wordByPercentageSorted.collect()) {
-      System.out.println(word._1 + " " + word._2);
-      if (counter == LINES_TO_SHOW) {
-        break;
-      }
-      counter++;
-    }
+    result.setTextLengthInThousandWords(bucketizeThousandCounter(averageOfAll.getCount()));
+    result.setUniqueWords(bucketizeThousandUniqueWords(totalUniqueWords));
+    result.setAverageWordLength(bucketizeIntegerCounter(averageWordLength));
   }
 
-  public void tokenizeAndCountSentences(String path) throws IOException {
-
-    String content = Files.readString(Paths.get(path), StandardCharsets.UTF_8);
-
-    String noLineBreaks = content.replaceAll("\n", " ").replaceAll("\r", " ");
-
-    List<String> sentences = new ArrayList<>();
-
-    BreakIterator iterator = BreakIterator.getSentenceInstance(Locale.US);
-    iterator.setText(noLineBreaks);
-    int start = iterator.first();
-    for (int end = iterator.next(); end != BreakIterator.DONE; start = end, end = iterator.next()) {
-      sentences.add(noLineBreaks.substring(start, end));
-    }
-
-    RDD<String> parallelized =
-        sparkSession
-            .sparkContext()
-            .parallelize(
-                JavaConverters.asScalaIteratorConverter(sentences.iterator()).asScala().toSeq(),
-                Runtime.getRuntime().availableProcessors(),
-                ClassTag$.MODULE$.apply(String.class));
-
-    JavaRDD<String> noPunctuation =
-        parallelized
-            .toJavaRDD()
-            .map(
-                sentence ->
-                    sentence.replaceAll(REMOVE_PUNCTUATION_REGEX, " ").replaceAll("_", " "));
-    JavaRDD<String> noPunctuationNoNumbers =
-        noPunctuation.map(sentence -> sentence.replaceAll(REMOVE_NUMBERS_REGEX, ""));
-
-    JavaRDD<String> noTrailingLeadingMultipleSpaces =
-        noPunctuationNoNumbers.map(StringUtils::normalizeSpace);
-
-    long totalSentences = noTrailingLeadingMultipleSpaces.count();
-
+  public void tokenizeAndCountSentences(JavaRDD<String> sentences, ComputedFeature result) {
     JavaRDD<Length> sentenceLengthsInWords =
-        noTrailingLeadingMultipleSpaces.map(sentence -> new Length(sentence.split(" ").length));
+        sentences.map(sentence -> new Length(sentence.split(" ").length));
 
     JavaRDD<Average> lengths =
         sentenceLengthsInWords.map(
@@ -294,39 +249,49 @@ public class WordCount {
                     .count(c1.getCount() + c2.getCount())
                     .build());
 
-    JavaPairRDD<Length, Counter> countersByLengths =
-        sentenceLengthsInWords
-            .mapToPair(
-                (PairFunction<Length, Length, Counter>)
-                    length -> new Tuple2<>(length, new Counter(1)))
-            .reduceByKey((c1, c2) -> new Counter(c1.getValue() + c2.getValue()));
+    //    JavaPairRDD<Length, Counter> countersByLengths =
+    //        sentenceLengthsInWords
+    //            .mapToPair(
+    //                (PairFunction<Length, Length, Counter>)
+    //                    length -> new Tuple2<>(length, new Counter(1)))
+    //            .reduceByKey((c1, c2) -> new Counter(c1.getValue() + c2.getValue()));
+    //
+    //    JavaPairRDD<Counter, Length> lengthByCounter =
+    //        countersByLengths.mapToPair(counter -> new Tuple2<>(counter._2, counter._1));
 
-    JavaPairRDD<Counter, Length> lengthByCounter =
-        countersByLengths.mapToPair(counter -> new Tuple2<>(counter._2, counter._1));
-
-    JavaPairRDD<Counter, Length> sortedCounters =
-        lengthByCounter.sortByKey(getCounterComparator(), false);
+    //    JavaPairRDD<Counter, Length> sortedCounters =
+    //        lengthByCounter.sortByKey(getCounterComparator(), false);
 
     long averageSentenceLengthInt =
         averageSentenceLength.getSum() / averageSentenceLength.getCount();
-    System.out.println(
-        String.format(
-            "=====Total sentences: %s, average length %s, average length bucket %s ======== ",
-            totalSentences,
-            averageSentenceLengthInt,
-            bucketizeIntegerCounter(averageSentenceLengthInt)));
-    System.out.println("=============Sentence sizes counts in desc order:===========");
-    int counter = 0;
-    for (Tuple2<Counter, Length> sentence : sortedCounters.collect()) {
-      System.out.println(sentence._1 + " " + sentence._2);
-      if (counter == LINES_TO_SHOW) {
-        break;
-      }
-      counter++;
-    }
+
+    result.setAverageSentenceLength(bucketizeIntegerCounter(averageSentenceLengthInt));
   }
 
-  // https://www.ling.upenn.edu/courses/Fall_2003/ling001/penn_treebank_pos.html
+  private void setPosBuckets(
+      ComputedFeature result, JavaPairRDD<BucketPercentage, PartOfSpeechBase> posBaseByBucket) {
+    for (Tuple2<BucketPercentage, PartOfSpeechBase> tuple : posBaseByBucket.collect()) {
+      switch (tuple._2) {
+        case NOUN:
+          result.setNoun(tuple._1);
+          break;
+        case VERB:
+          result.setVerb(tuple._1);
+          break;
+        case ADVERB:
+          result.setAdverb(tuple._1);
+          break;
+        case ADJECTIVE:
+          result.setAdjective(tuple._1);
+          break;
+        case FOREIGN_WORD:
+          result.setForeignWord(tuple._1);
+          break;
+        case UNKNOWN:
+        case VERB_MODAL:
+      }
+    }
+  }
 
   private static PartOfSpeech getPOSForSingleWord(String word) {
     // Disable logging
@@ -421,6 +386,34 @@ public class WordCount {
       return BucketAverageSentenceOrWordLength.BETWEEN_40_50;
     } else {
       return BucketAverageSentenceOrWordLength.GREATER_THAN_50;
+    }
+  }
+
+  private static BucketThousandUniqueWords bucketizeThousandUniqueWords(Long counter) {
+    long thousands = counter / 1000;
+
+    if (thousands < 1) {
+      return BucketThousandUniqueWords.LESS_THAN_1;
+    } else if (thousands < 2) {
+      return BucketThousandUniqueWords.BETWEEN_1_2;
+    } else if (thousands < 3) {
+      return BucketThousandUniqueWords.BETWEEN_2_3;
+    } else if (thousands < 4) {
+      return BucketThousandUniqueWords.BETWEEN_3_4;
+    } else if (thousands < 5) {
+      return BucketThousandUniqueWords.BETWEEN_4_5;
+    } else if (thousands < 6) {
+      return BucketThousandUniqueWords.BETWEEN_5_6;
+    } else if (thousands < 7) {
+      return BucketThousandUniqueWords.BETWEEN_6_7;
+    } else if (thousands < 8) {
+      return BucketThousandUniqueWords.BETWEEN_7_8;
+    } else if (thousands < 9) {
+      return BucketThousandUniqueWords.BETWEEN_8_9;
+    } else if (thousands < 10) {
+      return BucketThousandUniqueWords.BETWEEN_9_10;
+    } else {
+      return BucketThousandUniqueWords.GREATER_THAN_10;
     }
   }
 

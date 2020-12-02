@@ -1,4 +1,4 @@
-package kz.ninestones.feature.extract.wrappers;
+package kz.ninestones.feature.wrappers;
 
 /** Basic buckets for average sentence length in words. */
 public enum BucketTextLengthInThousandWords {

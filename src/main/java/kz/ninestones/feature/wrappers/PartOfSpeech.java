@@ -1,4 +1,4 @@
-package kz.ninestones.feature.extract.wrappers;
+package kz.ninestones.feature.wrappers;
 
 /**
  * Represents the English parts-of-speech, encoded using the de facto <a

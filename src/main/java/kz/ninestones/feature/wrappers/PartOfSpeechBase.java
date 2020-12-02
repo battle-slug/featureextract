@@ -1,4 +1,4 @@
-package kz.ninestones.feature.extract.wrappers;
+package kz.ninestones.feature.wrappers;
 
 /**
  * Enum representing very basic part-of-speech: say, all nouns including plurals just become nouns,
