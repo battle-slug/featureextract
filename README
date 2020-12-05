@@ -17,6 +17,7 @@ the main thing they are unified).
 11. Counts average length of a word.
 12. Does part-of-speech tagging (noun, verb etc.) and counts each POS usage percentage.
 13. Represents key values as buckets.
+14. Saves to a database.
 For POS tagging the following libraries can be used:
 https://lexsrv3.nlm.nih.gov/LexSysGroup/Projects/lexicon/current/web/
 https://spacy.io
@@ -43,5 +44,12 @@ and here http://www.tylervigen.com/literature-statistics
 
 Processing time for a 620kb English text on a 12-core laptop is 20 seconds including Spark engine
 setup.
-TODO: unit tests; loading to the database;
+TODO: unit tests;
+
+Downloaded from Getenberg:
+2020-12-04 23:10:19 (43.6 MB/s) - ‘www.gutenberg.org/robot/harvest?offset=37186113&filetypes[]=txt&langs[]=en’ saved [425]
+
+FINISHED --2020-12-04 23:10:19--
+Total wall clock time: 2d 3h 44m 25s
+Downloaded: 81460 files, 12G in 3h 36m 38s (946 KB/s)
 
