@@ -77,7 +77,7 @@ public class FeatureExtractApplication {
               processed.setGutenbergBookId(bookId);
               success.getAndIncrement();
               computedFeatureRepository.save(processed);
-              if (success.get() + failed.get() % 1000 == 0) {
+              if (success.get() % 1000 == 0) {
 
                 long end = System.currentTimeMillis();
                 long runningTimeMillis = end - start;
