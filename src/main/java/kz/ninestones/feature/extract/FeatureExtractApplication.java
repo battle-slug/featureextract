@@ -5,7 +5,6 @@ import kz.ninestones.feature.repository.entity.ComputedFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
-import org.springframework.boot.ExitCodeGenerator;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -43,12 +42,9 @@ public class FeatureExtractApplication {
     int exitCode =
         SpringApplication.exit(
             ctx,
-            new ExitCodeGenerator() {
-              @Override
-              public int getExitCode() {
-                // return the error code
-                return 0;
-              }
+            () -> {
+              // return the error code
+              return 0;
             });
 
     System.exit(exitCode);
@@ -57,8 +53,6 @@ public class FeatureExtractApplication {
   @Bean
   public CommandLineRunner run(ComputedFeatureRepository computedFeatureRepository) {
     return (args) -> {
-      log.info("start");
-
       String appName = "featureCreator";
       String masterUrl = "local[*]";
       String path = "C:\\Users\\0\\Downloads\\gutenberg_en\\";
@@ -83,23 +77,22 @@ public class FeatureExtractApplication {
               processed.setGutenbergBookId(bookId);
               success.getAndIncrement();
               computedFeatureRepository.save(processed);
-              if (success.get() % 1000 == 0) {
+              if (success.get() + failed.get() % 1000 == 0) {
 
                 long end = System.currentTimeMillis();
                 long runningTimeMillis = end - start;
 
-                log.info(
+                log.warn(
                     String.format(
-                        "========So far running time %s hours %s minutes %s seconds, read"
-                            + " %s, failed %s ========",
+                        "========SO FAR RUNNING TIME %s HOURS %s MINUTES, READ %s, FAILED %s "
+                            + "========",
                         TimeUnit.MILLISECONDS.toHours(runningTimeMillis),
                         TimeUnit.MILLISECONDS.toMinutes(runningTimeMillis),
-                        TimeUnit.MILLISECONDS.toSeconds(runningTimeMillis),
                         success.get(),
                         failed.get()));
               }
             } catch (Exception e) {
-              log.error("File {} failed: ", file, e);
+              log.error("File {} failed: {}", file, e.getMessage());
               failed.getAndIncrement();
             }
           });
@@ -110,7 +103,7 @@ public class FeatureExtractApplication {
 
       log.info(
           String.format(
-              "========Total running time %s hours %s minutes %s seconds, read %s, failed %s "
+              "========TOTAL RUNNING TIME %s HOURS %s MINUTES %s SECONDS, READ %s, FAILED %s "
                   + "========",
               TimeUnit.MILLISECONDS.toHours(runningTimeMillis),
               TimeUnit.MILLISECONDS.toMinutes(runningTimeMillis),

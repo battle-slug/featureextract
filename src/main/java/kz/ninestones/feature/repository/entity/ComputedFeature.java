@@ -1,10 +1,8 @@
 package kz.ninestones.feature.repository.entity;
 
 import kz.ninestones.feature.wrappers.BucketAverageSentenceLength;
-import kz.ninestones.feature.wrappers.BucketAverageWordLength;
 import kz.ninestones.feature.wrappers.BucketPercentage;
 import kz.ninestones.feature.wrappers.BucketTextLengthInThousandWords;
-import kz.ninestones.feature.wrappers.BucketThousandUniqueWords;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -53,9 +51,7 @@ public class ComputedFeature {
   @Enumerated(EnumType.STRING)
   private BucketAverageSentenceLength averageSentenceLength;
 
-  @Enumerated(EnumType.STRING)
-  private BucketAverageWordLength averageWordLength;
+  private int averageWordLength;
 
-  @Enumerated(EnumType.STRING)
-  private BucketThousandUniqueWords uniqueWords;
+  private int uniqueWordsInThousand;
 }

@@ -8,5 +8,5 @@ public enum BucketAverageSentenceLength {
   BETWEEN_20_30,
   BETWEEN_30_40,
   BETWEEN_40_50,
-  GREATER_THAN_50;
+  GREATER_THAN_50
 }

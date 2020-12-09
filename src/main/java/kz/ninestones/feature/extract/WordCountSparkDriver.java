@@ -6,10 +6,8 @@ import edu.stanford.nlp.util.logging.RedwoodConfiguration;
 import kz.ninestones.feature.repository.entity.ComputedFeature;
 import kz.ninestones.feature.wrappers.Average;
 import kz.ninestones.feature.wrappers.BucketAverageSentenceLength;
-import kz.ninestones.feature.wrappers.BucketAverageWordLength;
 import kz.ninestones.feature.wrappers.BucketPercentage;
 import kz.ninestones.feature.wrappers.BucketTextLengthInThousandWords;
-import kz.ninestones.feature.wrappers.BucketThousandUniqueWords;
 import kz.ninestones.feature.wrappers.Counter;
 import kz.ninestones.feature.wrappers.Length;
 import kz.ninestones.feature.wrappers.NltkEnglishStopWords;
@@ -58,12 +56,10 @@ public class WordCountSparkDriver {
   private static final String TOKENIZER_INPUT = "value";
   private static final String REMOVE_NUMBERS_REGEX = "\\S*\\d+\\S*";
   private static final String REMOVE_PUNCTUATION_REGEX = "[^\\w\\s]";
-  private static final int LINES_TO_SHOW = 50;
 
-  private transient SparkSession sparkSession;
-  private Dataset<String> text;
-  private transient StopWordsRemover stopWordsRemover;
-  private transient Tokenizer tokenizer;
+  private final transient SparkSession sparkSession;
+  private final transient StopWordsRemover stopWordsRemover;
+  private final transient Tokenizer tokenizer;
 
   private static final Lexicon lexicon = Lexicon.getDefaultLexicon();
 
@@ -178,16 +174,12 @@ public class WordCountSparkDriver {
 
     JavaPairRDD<Long, PartOfSpeechBase> posBaseByPercentage =
         counterByPosBase.mapToPair(
-            pos ->
-                new Tuple2<Long, PartOfSpeechBase>((pos._2.getValue() * 100 / totalWords), pos._1));
+            pos -> new Tuple2<>((pos._2.getValue() * 100 / totalWords), pos._1));
 
     JavaPairRDD<BucketPercentage, PartOfSpeechBase> posBaseByBucket =
         posBaseByPercentage.mapToPair(pos -> new Tuple2<>(bucketizePercentage(pos._1), pos._2));
 
     setPosBuckets(result, posBaseByBucket);
-
-    JavaPairRDD<PartOfSpeech, Counter> counterByPos =
-        oneByPos.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
 
     JavaRDD<Average> averageByWord =
         singularAndInfinitive.map(
@@ -201,7 +193,7 @@ public class WordCountSparkDriver {
                     .count(c1.getCount() + c2.getCount())
                     .build());
 
-    long averageWordLength = averageOfAll.getSum() / averageOfAll.getCount();
+    Long averageWordLength = Math.round(averageOfAll.getSum() / (double) averageOfAll.getCount());
 
     JavaPairRDD<Word, Counter> countOneByWord =
         singularAndInfinitive.mapToPair(
@@ -212,26 +204,11 @@ public class WordCountSparkDriver {
             (Function2<Counter, Counter, Counter>)
                 (a, b) -> new Counter(a.getValue() + b.getValue()));
 
-    long totalUniqueWords = countersByWord.keys().count();
-
-    //    JavaPairRDD<Counter, Word> wordByCounter =
-    //        countersByWord.mapToPair(word -> new Tuple2<>(word._2, word._1));
-
-    //    JavaPairRDD<Double, Word> wordByCounterPercentageInTheText =
-    //        wordByCounter.mapToPair(
-    //            word ->
-    //                new Tuple2<Double, Word>(
-    //                    // This gives the number in percents rounded to 3 decimals places.
-    //                    Math.round((word._1.getValue() * 100 / (double) totalWords) * 1000) /
-    // 1000.0d,
-    //                    word._2));
-    //
-    //    JavaPairRDD<Double, Word> wordByPercentageSorted =
-    //        wordByCounterPercentageInTheText.sortByKey(false);
+    Long totalUniqueWords = (countersByWord.keys().count() + 500) / 1000;
 
     result.setTextLengthInThousandWords(bucketizeThousandCounter(averageOfAll.getCount()));
-    result.setUniqueWords(bucketizeThousandUniqueWords(totalUniqueWords));
-    result.setAverageWordLength(bucketizeWordLength(averageWordLength));
+    result.setUniqueWordsInThousand(totalUniqueWords.intValue());
+    result.setAverageWordLength(averageWordLength.intValue());
   }
 
   public void tokenizeAndCountSentences(JavaRDD<String> sentences, ComputedFeature result) {
@@ -250,21 +227,8 @@ public class WordCountSparkDriver {
                     .count(c1.getCount() + c2.getCount())
                     .build());
 
-    //    JavaPairRDD<Length, Counter> countersByLengths =
-    //        sentenceLengthsInWords
-    //            .mapToPair(
-    //                (PairFunction<Length, Length, Counter>)
-    //                    length -> new Tuple2<>(length, new Counter(1)))
-    //            .reduceByKey((c1, c2) -> new Counter(c1.getValue() + c2.getValue()));
-    //
-    //    JavaPairRDD<Counter, Length> lengthByCounter =
-    //        countersByLengths.mapToPair(counter -> new Tuple2<>(counter._2, counter._1));
-
-    //    JavaPairRDD<Counter, Length> sortedCounters =
-    //        lengthByCounter.sortByKey(getCounterComparator(), false);
-
     long averageSentenceLengthInt =
-        averageSentenceLength.getSum() / averageSentenceLength.getCount();
+        Math.round(averageSentenceLength.getSum() / (double) averageSentenceLength.getCount());
 
     result.setAverageSentenceLength(bucketizeSentenceLength(averageSentenceLengthInt));
   }
@@ -387,50 +351,6 @@ public class WordCountSparkDriver {
       return BucketAverageSentenceLength.BETWEEN_40_50;
     } else {
       return BucketAverageSentenceLength.GREATER_THAN_50;
-    }
-  }
-
-  private BucketAverageWordLength bucketizeWordLength(long counter) {
-    if (counter < 5) {
-      return BucketAverageWordLength.LESS_THAN_5;
-    } else if (counter < 7) {
-      return BucketAverageWordLength.BETWEEN_5_7;
-    } else if (counter < 9) {
-      return BucketAverageWordLength.BETWEEN_7_9;
-    } else if (counter < 11) {
-      return BucketAverageWordLength.BETWEEN_9_11;
-    } else if (counter < 13) {
-      return BucketAverageWordLength.BETWEEN_11_13;
-    } else {
-      return BucketAverageWordLength.GREATER_THAN_13;
-    }
-  }
-
-  private static BucketThousandUniqueWords bucketizeThousandUniqueWords(Long counter) {
-    long thousands = counter / 1000;
-
-    if (thousands < 1) {
-      return BucketThousandUniqueWords.LESS_THAN_1;
-    } else if (thousands < 2) {
-      return BucketThousandUniqueWords.BETWEEN_1_2;
-    } else if (thousands < 3) {
-      return BucketThousandUniqueWords.BETWEEN_2_3;
-    } else if (thousands < 4) {
-      return BucketThousandUniqueWords.BETWEEN_3_4;
-    } else if (thousands < 5) {
-      return BucketThousandUniqueWords.BETWEEN_4_5;
-    } else if (thousands < 6) {
-      return BucketThousandUniqueWords.BETWEEN_5_6;
-    } else if (thousands < 7) {
-      return BucketThousandUniqueWords.BETWEEN_6_7;
-    } else if (thousands < 8) {
-      return BucketThousandUniqueWords.BETWEEN_7_8;
-    } else if (thousands < 9) {
-      return BucketThousandUniqueWords.BETWEEN_8_9;
-    } else if (thousands < 10) {
-      return BucketThousandUniqueWords.BETWEEN_9_10;
-    } else {
-      return BucketThousandUniqueWords.GREATER_THAN_10;
     }
   }
 
