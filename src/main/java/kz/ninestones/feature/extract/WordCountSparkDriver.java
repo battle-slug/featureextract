@@ -5,7 +5,8 @@ import edu.stanford.nlp.pipeline.StanfordCoreNLP;
 import edu.stanford.nlp.util.logging.RedwoodConfiguration;
 import kz.ninestones.feature.repository.entity.ComputedFeature;
 import kz.ninestones.feature.wrappers.Average;
-import kz.ninestones.feature.wrappers.BucketAverageSentenceOrWordLength;
+import kz.ninestones.feature.wrappers.BucketAverageSentenceLength;
+import kz.ninestones.feature.wrappers.BucketAverageWordLength;
 import kz.ninestones.feature.wrappers.BucketPercentage;
 import kz.ninestones.feature.wrappers.BucketTextLengthInThousandWords;
 import kz.ninestones.feature.wrappers.BucketThousandUniqueWords;
@@ -230,7 +231,7 @@ public class WordCountSparkDriver {
 
     result.setTextLengthInThousandWords(bucketizeThousandCounter(averageOfAll.getCount()));
     result.setUniqueWords(bucketizeThousandUniqueWords(totalUniqueWords));
-    result.setAverageWordLength(bucketizeIntegerCounter(averageWordLength));
+    result.setAverageWordLength(bucketizeWordLength(averageWordLength));
   }
 
   public void tokenizeAndCountSentences(JavaRDD<String> sentences, ComputedFeature result) {
@@ -265,7 +266,7 @@ public class WordCountSparkDriver {
     long averageSentenceLengthInt =
         averageSentenceLength.getSum() / averageSentenceLength.getCount();
 
-    result.setAverageSentenceLength(bucketizeIntegerCounter(averageSentenceLengthInt));
+    result.setAverageSentenceLength(bucketizeSentenceLength(averageSentenceLengthInt));
   }
 
   private void setPosBuckets(
@@ -371,21 +372,37 @@ public class WordCountSparkDriver {
     }
   }
 
-  private static BucketAverageSentenceOrWordLength bucketizeIntegerCounter(Long counter) {
+  private static BucketAverageSentenceLength bucketizeSentenceLength(Long counter) {
     if (counter < 5) {
-      return BucketAverageSentenceOrWordLength.LESS_THAN_5;
-    } else if (counter == 5 || counter < 10) {
-      return BucketAverageSentenceOrWordLength.BETWEEN_5_10;
-    } else if (counter == 10 || counter < 20) {
-      return BucketAverageSentenceOrWordLength.BETWEEN_10_20;
-    } else if (counter == 20 || counter < 30) {
-      return BucketAverageSentenceOrWordLength.BETWEEN_20_30;
-    } else if (counter == 30 || counter < 40) {
-      return BucketAverageSentenceOrWordLength.BETWEEN_30_40;
-    } else if (counter == 40 || counter < 50) {
-      return BucketAverageSentenceOrWordLength.BETWEEN_40_50;
+      return BucketAverageSentenceLength.LESS_THAN_5;
+    } else if (counter < 10) {
+      return BucketAverageSentenceLength.BETWEEN_5_10;
+    } else if (counter < 20) {
+      return BucketAverageSentenceLength.BETWEEN_10_20;
+    } else if (counter < 30) {
+      return BucketAverageSentenceLength.BETWEEN_20_30;
+    } else if (counter < 40) {
+      return BucketAverageSentenceLength.BETWEEN_30_40;
+    } else if (counter < 50) {
+      return BucketAverageSentenceLength.BETWEEN_40_50;
     } else {
-      return BucketAverageSentenceOrWordLength.GREATER_THAN_50;
+      return BucketAverageSentenceLength.GREATER_THAN_50;
+    }
+  }
+
+  private BucketAverageWordLength bucketizeWordLength(long counter) {
+    if (counter < 5) {
+      return BucketAverageWordLength.LESS_THAN_5;
+    } else if (counter < 7) {
+      return BucketAverageWordLength.BETWEEN_5_7;
+    } else if (counter < 9) {
+      return BucketAverageWordLength.BETWEEN_7_9;
+    } else if (counter < 11) {
+      return BucketAverageWordLength.BETWEEN_9_11;
+    } else if (counter < 13) {
+      return BucketAverageWordLength.BETWEEN_11_13;
+    } else {
+      return BucketAverageWordLength.GREATER_THAN_13;
     }
   }
 

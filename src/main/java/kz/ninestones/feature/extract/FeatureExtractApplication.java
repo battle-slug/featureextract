@@ -1,5 +1,6 @@
 package kz.ninestones.feature.extract;
 
+import kz.ninestones.feature.repository.ComputedFeatureRepository;
 import kz.ninestones.feature.repository.entity.ComputedFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -8,16 +9,24 @@ import org.springframework.boot.ExitCodeGenerator;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 @SpringBootApplication
+@ComponentScan({"kz.ninestones.feature.repository"})
+@EntityScan("kz.ninestones.feature.repository.entity")
+@EnableJpaRepositories("kz.ninestones.feature.repository")
 public class FeatureExtractApplication {
 
   private static final Logger log = LoggerFactory.getLogger(FeatureExtractApplication.class);
@@ -46,32 +55,68 @@ public class FeatureExtractApplication {
   }
 
   @Bean
-  public CommandLineRunner run() {
+  public CommandLineRunner run(ComputedFeatureRepository computedFeatureRepository) {
     return (args) -> {
       log.info("start");
 
       String appName = "featureCreator";
       String masterUrl = "local[*]";
-      String path = "C:\\Users\\0\\Downloads\\63495-0.txt";
+      String path = "C:\\Users\\0\\Downloads\\gutenberg_en\\";
+      String pathToContent = "C:\\Users\\0\\Downloads\\gutenberg.txt";
       long start = System.currentTimeMillis();
-
-      String content = Files.readString(Paths.get(path), StandardCharsets.UTF_8);
 
       WordCountSparkDriver wordCountSparkDriver = new WordCountSparkDriver(appName, masterUrl);
 
-      ComputedFeature processed = wordCountSparkDriver.process(content);
+      Stream<String> contentFile = Files.lines(Paths.get(pathToContent), StandardCharsets.UTF_8);
 
-      log.info("======= RESULT {}", processed);
+      AtomicInteger success = new AtomicInteger();
+      AtomicInteger failed = new AtomicInteger();
+
+      contentFile.forEach(
+          file -> {
+            try {
+              String content = Files.readString(Paths.get(path + file), StandardCharsets.UTF_8);
+              String[] split = file.split("\\.");
+
+              long bookId = Long.parseLong(split[0]);
+              ComputedFeature processed = wordCountSparkDriver.process(content);
+              processed.setGutenbergBookId(bookId);
+              success.getAndIncrement();
+              computedFeatureRepository.save(processed);
+              if (success.get() % 1000 == 0) {
+
+                long end = System.currentTimeMillis();
+                long runningTimeMillis = end - start;
+
+                log.info(
+                    String.format(
+                        "========So far running time %s hours %s minutes %s seconds, read"
+                            + " %s, failed %s ========",
+                        TimeUnit.MILLISECONDS.toHours(runningTimeMillis),
+                        TimeUnit.MILLISECONDS.toMinutes(runningTimeMillis),
+                        TimeUnit.MILLISECONDS.toSeconds(runningTimeMillis),
+                        success.get(),
+                        failed.get()));
+              }
+            } catch (Exception e) {
+              log.error("File {} failed: ", file, e);
+              failed.getAndIncrement();
+            }
+          });
+
       long end = System.currentTimeMillis();
 
       long runningTimeMillis = end - start;
 
       log.info(
           String.format(
-              "========Total running time %s hours %s minutes %s seconds ========",
+              "========Total running time %s hours %s minutes %s seconds, read %s, failed %s "
+                  + "========",
               TimeUnit.MILLISECONDS.toHours(runningTimeMillis),
               TimeUnit.MILLISECONDS.toMinutes(runningTimeMillis),
-              TimeUnit.MILLISECONDS.toSeconds(runningTimeMillis)));
+              TimeUnit.MILLISECONDS.toSeconds(runningTimeMillis),
+              success.get(),
+              failed.get()));
     };
   }
 }

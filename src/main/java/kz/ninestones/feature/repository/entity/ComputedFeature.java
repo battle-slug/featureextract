@@ -1,6 +1,7 @@
 package kz.ninestones.feature.repository.entity;
 
-import kz.ninestones.feature.wrappers.BucketAverageSentenceOrWordLength;
+import kz.ninestones.feature.wrappers.BucketAverageSentenceLength;
+import kz.ninestones.feature.wrappers.BucketAverageWordLength;
 import kz.ninestones.feature.wrappers.BucketPercentage;
 import kz.ninestones.feature.wrappers.BucketTextLengthInThousandWords;
 import kz.ninestones.feature.wrappers.BucketThousandUniqueWords;
@@ -13,6 +14,8 @@ import lombok.NoArgsConstructor;
 import javax.persistence.Entity;
 import javax.persistence.EnumType;
 import javax.persistence.Enumerated;
+import javax.persistence.GeneratedValue;
+import javax.persistence.GenerationType;
 import javax.persistence.Id;
 
 @Entity
@@ -22,9 +25,12 @@ import javax.persistence.Id;
 @EqualsAndHashCode
 @Builder(toBuilder = true)
 public class ComputedFeature {
-  @Id private Long id;
 
-  private String gutenbergBookId;
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  private Long gutenbergBookId;
 
   @Enumerated(EnumType.STRING)
   private BucketPercentage noun;
@@ -45,10 +51,10 @@ public class ComputedFeature {
   private BucketTextLengthInThousandWords textLengthInThousandWords;
 
   @Enumerated(EnumType.STRING)
-  private BucketAverageSentenceOrWordLength averageSentenceLength;
+  private BucketAverageSentenceLength averageSentenceLength;
 
   @Enumerated(EnumType.STRING)
-  private BucketAverageSentenceOrWordLength averageWordLength;
+  private BucketAverageWordLength averageWordLength;
 
   @Enumerated(EnumType.STRING)
   private BucketThousandUniqueWords uniqueWords;

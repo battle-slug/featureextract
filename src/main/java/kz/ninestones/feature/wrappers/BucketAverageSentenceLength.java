@@ -1,7 +1,7 @@
 package kz.ninestones.feature.wrappers;
 
 /** Basic buckets for average sentence length in words. */
-public enum BucketAverageSentenceOrWordLength {
+public enum BucketAverageSentenceLength {
   LESS_THAN_5,
   BETWEEN_5_10,
   BETWEEN_10_20,
