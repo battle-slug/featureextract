@@ -69,10 +69,14 @@ public class FeatureExtractApplication {
       contentFile.forEach(
           file -> {
             try {
-              String content = Files.readString(Paths.get(path + file), StandardCharsets.UTF_8);
               String[] split = file.split("\\.");
-
               long bookId = Long.parseLong(split[0]);
+              String content = Files.readString(Paths.get(path + file), StandardCharsets.UTF_8);
+              ComputedFeature byGutenbergBookId = computedFeatureRepository.findByGutenbergBookId(bookId);
+              if (byGutenbergBookId != null) {
+                log.warn("File {} already processed.", file);
+                return;
+              }
               ComputedFeature processed = wordCountSparkDriver.process(content);
               processed.setGutenbergBookId(bookId);
               success.getAndIncrement();
