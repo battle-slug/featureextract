@@ -46,6 +46,7 @@ Processing time for a 620kb English text on a 12-core laptop is 20 seconds inclu
 setup.
 TODO: unit tests;
 
+From here: https://webapps.stackexchange.com/questions/12311/how-to-download-all-english-books-from-gutenberg
 Downloaded from Getenberg:
 2020-12-04 23:10:19 (43.6 MB/s) - ‘www.gutenberg.org/robot/harvest?offset=37186113&filetypes[]=txt&langs[]=en’ saved [425]
 
