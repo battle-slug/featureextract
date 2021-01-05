@@ -54,4 +54,6 @@ public class ComputedFeature {
   private int averageWordLength;
 
   private int uniqueWordsInThousand;
+
+  private String label;
 }
