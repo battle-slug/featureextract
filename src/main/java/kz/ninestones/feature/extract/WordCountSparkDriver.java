@@ -167,7 +167,7 @@ public class WordCountSparkDriver {
     JavaPairRDD<PartOfSpeechBase, Counter> oneByPosBase =
         oneByPos.mapToPair(
             (PairFunction<Tuple2<PartOfSpeech, Counter>, PartOfSpeechBase, Counter>)
-                tuple -> new Tuple2<>(getPosBase(tuple._1), tuple._2));
+                tuple -> new Tuple2<>(PartOfSpeechBase.create(tuple._1), tuple._2));
 
     JavaPairRDD<PartOfSpeechBase, Counter> counterByPosBase =
         oneByPosBase.reduceByKey((a, b) -> new Counter(a.getValue() + b.getValue()));
@@ -177,7 +177,7 @@ public class WordCountSparkDriver {
             pos -> new Tuple2<>((pos._2.getValue() * 100 / totalWords), pos._1));
 
     JavaPairRDD<BucketPercentage, PartOfSpeechBase> posBaseByBucket =
-        posBaseByPercentage.mapToPair(pos -> new Tuple2<>(bucketizePercentage(pos._1), pos._2));
+        posBaseByPercentage.mapToPair(pos -> new Tuple2<>(BucketPercentage.create(pos._1), pos._2));
 
     setPosBuckets(result, posBaseByBucket);
 
@@ -206,7 +206,8 @@ public class WordCountSparkDriver {
 
     Long totalUniqueWords = (countersByWord.keys().count() + 500) / 1000;
 
-    result.setTextLengthInThousandWords(bucketizeThousandCounter(averageOfAll.getCount()));
+    result.setTextLengthInThousandWords(
+        BucketTextLengthInThousandWords.create(averageOfAll.getCount()));
     result.setUniqueWordsInThousand(totalUniqueWords.intValue());
     result.setAverageWordLength(averageWordLength.intValue());
   }
@@ -230,7 +231,7 @@ public class WordCountSparkDriver {
     long averageSentenceLengthInt =
         Math.round(averageSentenceLength.getSum() / (double) averageSentenceLength.getCount());
 
-    result.setAverageSentenceLength(bucketizeSentenceLength(averageSentenceLengthInt));
+    result.setAverageSentenceLength(BucketAverageSentenceLength.create(averageSentenceLengthInt));
   }
 
   private void setPosBuckets(
@@ -289,85 +290,5 @@ public class WordCountSparkDriver {
     p.setFeature(Feature.TENSE, Tense.PRESENT);
     p.setFeature(Feature.PERSON, Person.SECOND);
     return realiser.realise(p).toString();
-  }
-
-  private static BucketPercentage bucketizePercentage(Long percentage) {
-    if (percentage < 5) {
-      return BucketPercentage.LESS_THAN_5;
-    } else if (percentage < 10) {
-      return BucketPercentage.BETWEEN_5_10;
-    } else if (percentage < 20) {
-      return BucketPercentage.BETWEEN_10_20;
-    } else if (percentage < 30) {
-      return BucketPercentage.BETWEEN_20_30;
-    } else if (percentage < 40) {
-      return BucketPercentage.BETWEEN_30_40;
-    } else if (percentage < 50) {
-      return BucketPercentage.BETWEEN_40_50;
-    } else {
-      return BucketPercentage.GREATER_THAN_50;
-    }
-  }
-
-  private static BucketTextLengthInThousandWords bucketizeThousandCounter(Long counter) {
-    long counterThousandsRounded = counter / 1000;
-
-    long remainder = counter % 1000;
-    if (remainder > 500) {
-      counterThousandsRounded++;
-    }
-
-    if (counterThousandsRounded < 10) {
-      return BucketTextLengthInThousandWords.LESS_THAN_10;
-    } else if (counterThousandsRounded < 30) {
-      return BucketTextLengthInThousandWords.BETWEEN_10_30;
-    } else if (counterThousandsRounded < 50) {
-      return BucketTextLengthInThousandWords.BETWEEN_30_50;
-    } else if (counterThousandsRounded < 70) {
-      return BucketTextLengthInThousandWords.BETWEEN_50_70;
-    } else if (counterThousandsRounded < 90) {
-      return BucketTextLengthInThousandWords.BETWEEN_70_90;
-    } else if (counterThousandsRounded < 110) {
-      return BucketTextLengthInThousandWords.BETWEEN_90_110;
-    } else if (counterThousandsRounded < 140) {
-      return BucketTextLengthInThousandWords.BETWEEN_110_140;
-    } else {
-      return BucketTextLengthInThousandWords.GREATER_THAN_140;
-    }
-  }
-
-  private static BucketAverageSentenceLength bucketizeSentenceLength(Long counter) {
-    if (counter < 5) {
-      return BucketAverageSentenceLength.LESS_THAN_5;
-    } else if (counter < 10) {
-      return BucketAverageSentenceLength.BETWEEN_5_10;
-    } else if (counter < 20) {
-      return BucketAverageSentenceLength.BETWEEN_10_20;
-    } else if (counter < 30) {
-      return BucketAverageSentenceLength.BETWEEN_20_30;
-    } else if (counter < 40) {
-      return BucketAverageSentenceLength.BETWEEN_30_40;
-    } else if (counter < 50) {
-      return BucketAverageSentenceLength.BETWEEN_40_50;
-    } else {
-      return BucketAverageSentenceLength.GREATER_THAN_50;
-    }
-  }
-
-  private static PartOfSpeechBase getPosBase(PartOfSpeech partOfSpeech) {
-    String tag = partOfSpeech.getTag();
-    if (tag.startsWith("VB")) {
-      return PartOfSpeechBase.VERB;
-    } else if (tag.startsWith("N")) {
-      return PartOfSpeechBase.NOUN;
-    } else if (tag.startsWith("JJ")) {
-      return PartOfSpeechBase.ADJECTIVE;
-    } else if (tag.startsWith("RB")) {
-      return PartOfSpeechBase.ADVERB;
-    } else if (tag.startsWith("FW")) {
-      return PartOfSpeechBase.FOREIGN_WORD;
-    }
-
-    return PartOfSpeechBase.UNKNOWN;
   }
 }

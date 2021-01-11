@@ -23,4 +23,21 @@ public enum PartOfSpeechBase {
    */
   VERB_MODAL,
   UNKNOWN;
+
+  public static PartOfSpeechBase create(PartOfSpeech partOfSpeech) {
+    String tag = partOfSpeech.getTag();
+    if (tag.startsWith("VB")) {
+      return VERB;
+    } else if (tag.startsWith("N")) {
+      return PartOfSpeechBase.NOUN;
+    } else if (tag.startsWith("JJ")) {
+      return PartOfSpeechBase.ADJECTIVE;
+    } else if (tag.startsWith("RB")) {
+      return PartOfSpeechBase.ADVERB;
+    } else if (tag.startsWith("FW")) {
+      return PartOfSpeechBase.FOREIGN_WORD;
+    }
+
+    return PartOfSpeechBase.UNKNOWN;
+  }
 }
